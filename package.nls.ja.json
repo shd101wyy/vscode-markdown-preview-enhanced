@@ -161,5 +161,5 @@
   "markdown-preview-enhanced.refreshSidePanelPreview.title": "サイドパネルプレビューを更新",
   "markdown-preview-enhanced.openSidePanelSourceInEditor.title": "ソースファイルをエディターで開く",
   "markdown-preview-enhanced.popOutSidePanelPreviewToEditor.title": "エディタータブでプレビューを開く",
-  "workspaceTrust.description": "どのプログラムを実行するか、またはページがどこからスクリプトを読み込むかを決める設定は、信頼されていないワークスペースでは無視されます。そのままでは、リポジトリが独自の `.vscode/settings.json` を同梱するだけでプログラムを実行できてしまいます。"
+  "workspaceTrust.description": "どのプログラムを実行するか、ページがどこからスクリプトを読み込むか、またはユーザー自身の構成をどこに置くかを決める設定は、信頼されていないワークスペースでは無視されます。そのままでは、リポジトリが独自の `.vscode/settings.json` を同梱するだけでこれらを設定できてしまいます。"
 }

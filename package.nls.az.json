@@ -161,5 +161,5 @@
   "markdown-preview-enhanced.refreshSidePanelPreview.title": "Yan panel önbaxışını yenilə",
   "markdown-preview-enhanced.openSidePanelSourceInEditor.title": "Mənbə faylını redaktorda aç",
   "markdown-preview-enhanced.popOutSidePanelPreviewToEditor.title": "Önbaxışı redaktor vərəqində aç",
-  "workspaceTrust.description": "Hansı proqramların işə düşəcəyini və ya səhifənin skriptləri haradan yükləyəcəyini müəyyən edən parametrlər etibarsız iş sahəsində nəzərə alınmır: əks halda depo öz `.vscode/settings.json` faylını əlavə etməklə proqram işə sala bilərdi."
+  "workspaceTrust.description": "Hansı proqramların işə düşəcəyini, səhifənin skriptləri haradan yükləyəcəyini və ya istifadəçinin öz konfiqurasiyasının harada yerləşdiyini müəyyən edən parametrlər etibarsız iş sahəsində nəzərə alınmır: əks halda depo öz `.vscode/settings.json` faylını əlavə etməklə onları təyin edə bilərdi."
 }

@@ -36,7 +36,8 @@
         "markdown-preview-enhanced.plantumlJarPath",
         "markdown-preview-enhanced.puppeteerArgs",
         "markdown-preview-enhanced.mathjaxScriptSrc",
-        "markdown-preview-enhanced.jsdelivrCdnHost"
+        "markdown-preview-enhanced.jsdelivrCdnHost",
+        "markdown-preview-enhanced.configPath"
       ]
     }
   },

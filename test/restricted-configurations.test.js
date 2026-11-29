@@ -1,16 +1,23 @@
 /* global suite, test */
 
 /**
- * Settings that decide what runs, in a workspace that is not trusted. The
- * extension stays enabled in Restricted Mode, and VS Code applies the
- * `.vscode/settings.json` of the workspace to every setting an extension does
- * not list in `capabilities.untrustedWorkspaces.restrictedConfigurations` — so
- * a repository could set `enableScriptExecution`, `pandocArguments`,
- * `plantumlJarPath` and the rest by shipping its own settings. Checked on VS
- * Code 1.138.0 with an extension that reports what the configuration API
- * returns: in a workspace that was not trusted, a repository setting
- * `enableScriptExecution: true` was returned as `true` until the list was
- * declared, and as the default after.
+ * Settings a repository must not set. An extension that declares no support
+ * for untrusted workspaces is disabled in Restricted Mode, as this one was;
+ * with `supported: "limited"` it runs there, and VS Code then applies the
+ * `.vscode/settings.json` of the workspace to every setting not listed in
+ * `capabilities.untrustedWorkspaces.restrictedConfigurations` — so a
+ * repository could set `enableScriptExecution`, `pandocArguments`,
+ * `plantumlJarPath`, `configPath` and the rest by shipping its own settings.
+ * Checked on VS Code 1.138.0 with the extension installed and a probe
+ * extension that reports what the configuration API returns: with no
+ * declaration the extension was absent from a Restricted Mode window; with
+ * the declaration it is active, and a repository setting
+ * `enableScriptExecution: true` is returned as the default.
+ *
+ * This is about the settings of VS Code only. The same keys written in a
+ * repository's `.crossnote/config.js` are taken out by crossnote itself
+ * (`SECURITY_SENSITIVE_CONFIG_KEYS` in its `src/notebook/config-helper.ts`);
+ * the two lists are kept alike by hand.
  *
  * A setting of `machine` or `application` scope needs no entry: a workspace
  * cannot set those at all.
@@ -36,10 +43,13 @@ const settings = Object.assign(
 );
 
 const PREFIX = 'markdown-preview-enhanced.';
-// What crossnote keeps out of a workspace's `.crossnote/config.js`
-// (`SECURITY_SENSITIVE_CONFIG_KEYS`): the settings that name a program, the
-// arguments of one, or the source of a script.
-const SETTINGS_THAT_DECIDE_WHAT_RUNS = [
+const SETTINGS_A_REPOSITORY_MUST_NOT_SET = [
+  // where the user's own configuration lives: the extension makes that
+  // directory and fills it with its files when missing, and reads the
+  // `config.js` in it for every preview
+  'configPath',
+  // the settings that name a program, the arguments of one, or the source of
+  // a script
   'enableScriptExecution',
   'pandocPath',
   'chromePath',
@@ -54,46 +64,49 @@ const SETTINGS_THAT_DECIDE_WHAT_RUNS = [
   'jsdelivrCdnHost',
 ];
 
-suite('settings that decide what runs in an untrusted workspace', () => {
-  const trust = (manifest.capabilities || {}).untrustedWorkspaces;
+suite(
+  'settings a repository must not set in a workspace that is not trusted',
+  () => {
+    const trust = (manifest.capabilities || {}).untrustedWorkspaces;
 
-  test('the extension stays enabled in Restricted Mode, with a description of its own', () => {
-    assert.strictEqual(trust && trust.supported, 'limited');
-    assert.ok(
-      typeof trust.description === 'string' && trust.description.length > 0,
-      'untrustedWorkspaces.description is missing',
-    );
-    const key = trust.description.replace(/^%|%$/g, '');
-    assert.ok(
-      nls[key],
-      `${trust.description} has no string in package.nls.json`,
-    );
-  });
-
-  test('each of them is restricted there, or is of a scope a workspace cannot set', () => {
-    assert.ok(Array.isArray(trust.restrictedConfigurations));
-    for (const key of SETTINGS_THAT_DECIDE_WHAT_RUNS) {
-      const setting = settings[PREFIX + key];
-      assert.ok(setting, `${PREFIX + key} is not contributed`);
-      const scope = setting.scope || 'window';
+    test('the extension is enabled in Restricted Mode, with a description of its own', () => {
+      assert.strictEqual(trust && trust.supported, 'limited');
       assert.ok(
-        trust.restrictedConfigurations.includes(PREFIX + key) ||
-          scope === 'machine' ||
-          scope === 'application',
-        `${PREFIX + key} is ${scope}: add it to restrictedConfigurations`,
+        typeof trust.description === 'string' && trust.description.length > 0,
+        'untrustedWorkspaces.description is missing',
       );
-    }
-  });
-
-  test('nothing is restricted that is not a setting a workspace can set', () => {
-    for (const full of trust.restrictedConfigurations) {
-      const setting = settings[full];
-      assert.ok(setting, `${full} is restricted but not contributed`);
-      const scope = setting.scope || 'window';
+      const key = trust.description.replace(/^%|%$/g, '');
       assert.ok(
-        scope !== 'machine' && scope !== 'application',
-        `${full} is ${scope}: VS Code already keeps it from a workspace`,
+        nls[key],
+        `${trust.description} has no string in package.nls.json`,
       );
-    }
-  });
-});
+    });
+
+    test('each of them is restricted there, or is of a scope a workspace cannot set', () => {
+      assert.ok(Array.isArray(trust.restrictedConfigurations));
+      for (const key of SETTINGS_A_REPOSITORY_MUST_NOT_SET) {
+        const setting = settings[PREFIX + key];
+        assert.ok(setting, `${PREFIX + key} is not contributed`);
+        const scope = setting.scope || 'window';
+        assert.ok(
+          trust.restrictedConfigurations.includes(PREFIX + key) ||
+            scope === 'machine' ||
+            scope === 'application',
+          `${PREFIX + key} is ${scope}: add it to restrictedConfigurations`,
+        );
+      }
+    });
+
+    test('nothing is restricted that is not a setting a workspace can set', () => {
+      for (const full of trust.restrictedConfigurations) {
+        const setting = settings[full];
+        assert.ok(setting, `${full} is restricted but not contributed`);
+        const scope = setting.scope || 'window';
+        assert.ok(
+          scope !== 'machine' && scope !== 'application',
+          `${full} is ${scope}: VS Code already keeps it from a workspace`,
+        );
+      }
+    });
+  },
+);
