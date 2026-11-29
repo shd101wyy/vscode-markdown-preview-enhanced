@@ -160,5 +160,6 @@
   "markdown-preview-enhanced.unlockSidePanelPreview.title": "解鎖側邊面板預覽",
   "markdown-preview-enhanced.refreshSidePanelPreview.title": "重新整理側邊面板預覽",
   "markdown-preview-enhanced.openSidePanelSourceInEditor.title": "在編輯器中開啟來源檔案",
-  "markdown-preview-enhanced.popOutSidePanelPreviewToEditor.title": "在編輯器分頁中開啟預覽"
+  "markdown-preview-enhanced.popOutSidePanelPreviewToEditor.title": "在編輯器分頁中開啟預覽",
+  "workspaceTrust.description": "決定執行哪些程式、頁面從哪裡載入指令碼、或使用者自己的設定存放在哪裡的設定，在不受信任的工作區中會被忽略：否則存放庫只需自帶 `.vscode/settings.json` 就能設定它們。"
 }
