@@ -100,3 +100,4 @@ The extension's `CHANGELOG.md` should carry everything users of **this** extensi
 2. Add it to the `NotebookConfig` interface in crossnote if it's a rendering option
 3. Wire it up in `src/config.ts` where VS Code settings are mapped to crossnote config
 4. Document it in the CHANGELOG under `[Unreleased]`
+5. A setting that names a program, the arguments of one, or the source of a script goes on `capabilities.untrustedWorkspaces.restrictedConfigurations` in `package.json` and in the list of `test/restricted-configurations.test.js` — unless it is of `machine` or `application` scope, which a workspace cannot set. Without the entry, the `.vscode/settings.json` of a repository sets it in a workspace that is not trusted, where the extension stays enabled (`supported: "limited"`)

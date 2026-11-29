@@ -160,5 +160,6 @@
   "markdown-preview-enhanced.unlockSidePanelPreview.title": "Unlock Side Panel Preview",
   "markdown-preview-enhanced.refreshSidePanelPreview.title": "Refresh Side Panel Preview",
   "markdown-preview-enhanced.openSidePanelSourceInEditor.title": "Open Source File in Editor",
-  "markdown-preview-enhanced.popOutSidePanelPreviewToEditor.title": "Open Preview in Editor Tab"
+  "markdown-preview-enhanced.popOutSidePanelPreviewToEditor.title": "Open Preview in Editor Tab",
+  "workspaceTrust.description": "The settings that decide which programs run, or from where the page loads its scripts, are ignored in an untrusted workspace: a repository could otherwise run a program by shipping its own `.vscode/settings.json`."
 }

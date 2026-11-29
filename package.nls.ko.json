@@ -160,5 +160,6 @@
   "markdown-preview-enhanced.unlockSidePanelPreview.title": "측면 패널 미리보기 고정 해제",
   "markdown-preview-enhanced.refreshSidePanelPreview.title": "측면 패널 미리보기 새로 고침",
   "markdown-preview-enhanced.openSidePanelSourceInEditor.title": "편집기에서 원본 파일 열기",
-  "markdown-preview-enhanced.popOutSidePanelPreviewToEditor.title": "편집기 탭에서 미리보기 열기"
+  "markdown-preview-enhanced.popOutSidePanelPreviewToEditor.title": "편집기 탭에서 미리보기 열기",
+  "workspaceTrust.description": "어떤 프로그램을 실행할지 또는 페이지가 어디에서 스크립트를 로드할지 결정하는 설정은 신뢰할 수 없는 작업 영역에서는 무시됩니다. 그렇지 않으면 리포지토리가 자체 `.vscode/settings.json`을 포함하는 것만으로 프로그램을 실행할 수 있습니다."
 }

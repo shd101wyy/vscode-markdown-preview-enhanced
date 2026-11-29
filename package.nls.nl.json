@@ -160,5 +160,6 @@
   "markdown-preview-enhanced.unlockSidePanelPreview.title": "Zijpaneelvoorbeeld ontgrendelen",
   "markdown-preview-enhanced.refreshSidePanelPreview.title": "Zijpaneelvoorbeeld vernieuwen",
   "markdown-preview-enhanced.openSidePanelSourceInEditor.title": "Bronbestand openen in editor",
-  "markdown-preview-enhanced.popOutSidePanelPreviewToEditor.title": "Voorbeeld openen in editortabblad"
+  "markdown-preview-enhanced.popOutSidePanelPreviewToEditor.title": "Voorbeeld openen in editortabblad",
+  "workspaceTrust.description": "De instellingen die bepalen welke programma’s worden uitgevoerd, of waar de pagina zijn scripts vandaan laadt, worden genegeerd in een werkgebied dat niet wordt vertrouwd: anders kon een opslagplaats al een programma uitvoeren door een eigen `.vscode/settings.json` mee te leveren."
 }

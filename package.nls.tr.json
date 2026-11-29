@@ -160,5 +160,6 @@
   "markdown-preview-enhanced.unlockSidePanelPreview.title": "Yan panel önizlemesinin kilidini aç",
   "markdown-preview-enhanced.refreshSidePanelPreview.title": "Yan panel önizlemesini yenile",
   "markdown-preview-enhanced.openSidePanelSourceInEditor.title": "Kaynak dosyayı düzenleyicide aç",
-  "markdown-preview-enhanced.popOutSidePanelPreviewToEditor.title": "Önizlemeyi düzenleyici sekmesinde aç"
+  "markdown-preview-enhanced.popOutSidePanelPreviewToEditor.title": "Önizlemeyi düzenleyici sekmesinde aç",
+  "workspaceTrust.description": "Hangi programların çalışacağını veya sayfanın betiklerini nereden yükleyeceğini belirleyen ayarlar, güvenilmeyen bir çalışma alanında yok sayılır: aksi takdirde bir depo, kendi `.vscode/settings.json` dosyasını ekleyerek bir program çalıştırabilir."
 }
