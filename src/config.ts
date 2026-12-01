@@ -144,6 +144,11 @@ export class MarkdownPreviewEnhancedConfig implements NotebookConfig {
   public readonly d2Layout: string;
   public readonly d2Theme: number;
   public readonly d2Sketch: boolean;
+  /**
+   * Whether `Ctrl`/`Cmd` + mouse wheel zooms the preview in and out. Part of
+   * crossnote's `NotebookConfig` (read by the webview).
+   */
+  public readonly mouseWheelZoom: boolean;
   // Don't set values for these properties in constructor:
   public readonly includeInHeader!: string;
   public readonly globalCss!: string;
@@ -345,6 +350,7 @@ export class MarkdownPreviewEnhancedConfig implements NotebookConfig {
     this.d2Layout = getMPEConfig<string>('d2Layout') ?? 'dagre';
     this.d2Theme = getMPEConfig<number>('d2Theme') ?? 0;
     this.d2Sketch = getMPEConfig<boolean>('d2Sketch') ?? false;
+    this.mouseWheelZoom = getMPEConfig<boolean>('mouseWheelZoom') ?? true;
   }
 
   public isEqualTo(otherConfig: MarkdownPreviewEnhancedConfig) {

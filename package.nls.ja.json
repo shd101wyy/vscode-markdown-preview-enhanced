@@ -138,6 +138,7 @@
   "markdown-preview-enhanced.useVSCodeThemeForContextMenu.description": "有効にすると、プレビュー内のコンテキストメニューが既定のスタイルではなく VS Code のテーマカラーとフォントを継承します。",
   "markdown-preview-enhanced.enablePreviewContextMenu.description": "プレビューに拡張機能のカスタム右クリックメニューを表示します。無効にすると、通常のコピー/貼り付けなどの項目を備えたブラウザー標準の右クリックメニューに戻ります。",
   "markdown-preview-enhanced.enableImageLightbox.description": "プレビュー内の画像をクリックすると、全画面のライトボックスオーバーレイで表示できます。Escape を押すか背景をクリックすると閉じます。",
+  "markdown-preview-enhanced.mouseWheelZoom.description": "Ctrl（macOS では Cmd）キーを押しながらマウスホイールをスクロールするとプレビューを拡大/縮小します。スクロール中の誤操作によるズームを防ぐには無効にしてください。他のズーム操作は引き続き機能します。",
   "markdown-preview-enhanced.aiTranslationProvider.description": "翻訳機能で使用するAIプロバイダーのID。例: \"openai\"、\"anthropic\"、\"minimax-cn\"、\"deepseek\"。@earendil-works/pi-ai のプロバイダー一覧を参照。",
   "markdown-preview-enhanced.aiTranslationModel.description": "AI翻訳で使用するモデルID。例: \"gpt-4o-mini\"。選択したプロバイダーで有効なモデルである必要があります。",
   "markdown-preview-enhanced.aiTranslationAutoUpdate.description": "プレビューが翻訳モードのとき、入力を停止してから3秒後に、変更されたブロックを自動的に再翻訳します。APIを無人で利用しないよう、既定では無効になっています。",
