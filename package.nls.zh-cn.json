@@ -44,6 +44,7 @@
   "markdown-preview-enhanced.liveUpdate.description": "在源内容变化时实时重新渲染预览，无需保存源缓冲区。若禁用，则仅在缓冲区保存到磁盘时才重新渲染预览。",
   "markdown-preview-enhanced.liveUpdateDebounceMs.description": "实时更新的防抖时间（毫秒）。较高的值可降低 CPU 占用，但响应可能变慢；较低的值反馈更及时，但可能影响性能。",
   "markdown-preview-enhanced.previewMode.markdownDescription": "- **Single Preview**：所有编辑器只显示一个预览。\n- **Multiple Previews**：显示多个预览，每个编辑器拥有各自的预览。\n- **Previews Only**：不显示编辑器，只显示预览。你可以使用预览内的编辑器来编辑 Markdown。\n\n更改后需要重启。",
+  "markdown-preview-enhanced.showPreviewTabTitlePrefix.description": "在预览标签页标题中显示“Preview ”前缀。",
   "markdown-preview-enhanced.automaticallyShowPreviewOfMarkdownBeingEdited.description": "自动显示正在编辑的 Markdown 的预览。",
   "markdown-preview-enhanced.disableAutoPreviewForUriSchemes.markdownDescription": "要从 `automaticallyShowPreviewOfMarkdownBeingEdited` 功能中排除的 URI scheme 列表（例如 `vscode-notebook-cell`）。匹配这些 scheme 的文件不会触发自动预览。",
   "markdown-preview-enhanced.disableAutoPreviewForFilePatterns.markdownDescription": "要从 `automaticallyShowPreviewOfMarkdownBeingEdited` 功能中排除的文件名模式列表（例如 `*.note.md`）。文件名匹配其中任意模式的文件不会触发自动预览。支持使用 `*` 作为通配符。匹配针对文件的基本名（而非完整路径）进行，且不区分大小写。",

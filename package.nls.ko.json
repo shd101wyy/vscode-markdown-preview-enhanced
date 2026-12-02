@@ -44,6 +44,7 @@
   "markdown-preview-enhanced.liveUpdate.description": "소스 버퍼를 저장하지 않아도 소스 내용이 변경될 때 미리 보기를 다시 렌더링합니다. 비활성화하면 버퍼가 디스크에 저장될 때만 미리 보기가 다시 렌더링됩니다.",
   "markdown-preview-enhanced.liveUpdateDebounceMs.description": "라이브 업데이트의 디바운스 시간(밀리초). 값이 클수록 CPU 사용량이 줄지만 응답이 느리게 느껴질 수 있습니다. 값이 작을수록 반응이 즉각적이지만 성능에 영향을 줄 수 있습니다.",
   "markdown-preview-enhanced.previewMode.markdownDescription": "- **Single Preview**: 모든 편집기에 대해 하나의 미리 보기만 표시됩니다.\n- **Multiple Previews**: 여러 미리 보기가 표시됩니다. 각 편집기가 자체 미리 보기를 가집니다.\n- **Previews Only**: 편집기가 표시되지 않고 미리 보기만 표시됩니다. 미리 보기 내 편집기를 사용하여 Markdown을 편집할 수 있습니다.\n\n변경 후 재시작이 필요합니다.",
+  "markdown-preview-enhanced.showPreviewTabTitlePrefix.description": "미리보기 탭 제목에 \"Preview \" 접두사를 표시합니다.",
   "markdown-preview-enhanced.automaticallyShowPreviewOfMarkdownBeingEdited.description": "편집 중인 Markdown의 미리 보기를 자동으로 표시합니다.",
   "markdown-preview-enhanced.disableAutoPreviewForUriSchemes.markdownDescription": "`automaticallyShowPreviewOfMarkdownBeingEdited` 기능에서 제외할 URI 스킴 목록입니다(예: `vscode-notebook-cell`). 이러한 스킴과 일치하는 파일은 자동 미리 보기를 트리거하지 않습니다.",
   "markdown-preview-enhanced.disableAutoPreviewForFilePatterns.markdownDescription": "`automaticallyShowPreviewOfMarkdownBeingEdited` 기능에서 제외할 파일 이름 패턴 목록입니다(예: `*.note.md`). 이름이 이러한 패턴 중 하나와 일치하는 파일은 자동 미리 보기를 트리거하지 않습니다. 와일드카드로 `*`를 지원합니다. 일치 여부는 파일의 기본 이름(전체 경로가 아님)에 대해 수행되며 대소문자를 구분하지 않습니다.",

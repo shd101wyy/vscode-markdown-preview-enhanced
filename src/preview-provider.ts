@@ -219,6 +219,24 @@ function buildPreviewCSP(surface: PreviewSurface): string {
   ].join('; ');
 }
 
+export function formatPreviewTabTitle(
+  baseName: string,
+  {
+    showPrefix = true,
+    locked = false,
+  }: { showPrefix?: boolean; locked?: boolean } = {},
+): string {
+  const parts: string[] = [];
+  if (showPrefix) {
+    parts.push('Preview');
+  }
+  if (locked) {
+    parts.push('[Locked]');
+  }
+  parts.push(baseName);
+  return parts.join(' ');
+}
+
 export function getAllPreviewProviders(): PreviewProvider[] {
   return Array.from(WORKSPACE_PREVIEW_PROVIDER_MAP.values());
 }
@@ -968,7 +986,7 @@ export class PreviewProvider {
       } else {
         previewPanel = vscode.window.createWebviewPanel(
           'markdown-preview-enhanced',
-          `Preview ${path.basename(sourceUri.fsPath)}`,
+          this.getPreviewTabTitle(sourceUri),
           viewOptions,
           {
             enableFindWidget: true,
@@ -1039,7 +1057,11 @@ export class PreviewProvider {
     this.previewToDocumentMap.set(previewPanel, document);
 
     // set title
-    previewPanel.title = `Preview ${path.basename(sourceUri.fsPath)}`;
+    previewPanel.title = this.getPreviewTabTitle(
+      sourceUri,
+      previewPanel === PreviewProvider.singlePreviewPanel &&
+        PreviewProvider.singlePreviewLocked,
+    );
 
     await this.renderSurfaceHtml({
       surface: previewPanel,
@@ -1189,14 +1211,23 @@ export class PreviewProvider {
     return PreviewProvider.singlePreviewLocked;
   }
 
+  private getPreviewTabTitle(sourceUri: Uri, locked = false): string {
+    const showPrefix =
+      getMPEConfig<boolean>('showPreviewTabTitlePrefix') ?? true;
+    return formatPreviewTabTitle(path.basename(sourceUri.fsPath), {
+      showPrefix,
+      locked,
+    });
+  }
+
   private updateSinglePreviewTitle() {
     const panel = PreviewProvider.singlePreviewPanel;
     const sourceUri = PreviewProvider.singlePreviewPanelSourceUriTarget;
     if (panel && sourceUri) {
-      const baseName = path.basename(sourceUri.fsPath);
-      panel.title = PreviewProvider.singlePreviewLocked
-        ? `Preview [Locked] ${baseName}`
-        : `Preview ${baseName}`;
+      panel.title = this.getPreviewTabTitle(
+        sourceUri,
+        PreviewProvider.singlePreviewLocked,
+      );
     }
   }
 
