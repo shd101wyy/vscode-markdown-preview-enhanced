@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Features
+
+- **The `"Preview "` prefix in preview tab titles can be turned off** — adds `markdown-preview-enhanced.showPreviewTabTitlePrefix` (default `true`). When set to `false`, preview tabs show `<filename>` (or `[Locked] <filename>` when locked) instead of `Preview <filename>` / `Preview [Locked] <filename>`, across regular preview panels, custom editor tabs, lock toggles, refreshes, and live configuration updates. Also fixes refreshing a locked single preview dropping `[Locked]` from its tab title ([#2505](https://github.com/shd101wyy/vscode-markdown-preview-enhanced/pull/2505) by @shd101wyy; [#2503](https://github.com/shd101wyy/vscode-markdown-preview-enhanced/issues/2503) reported by @wjkbfq).
+
 ### Bug fixes
 
 - **`Open Preview`, `Open Preview to the Side` and `Open Locked Preview to the Side` preview the file they are given, with no editor open** — the three commands take a file as an optional argument (VS Code passes it from a menu, and another extension can pass any file), but each returned at once when no text editor was active, so `vscode.commands.executeCommand('markdown-preview-enhanced.openPreviewToTheSide', uri)` did nothing until a file was open in an editor. And when a file was passed while the active editor showed another one, the preview carried the file's name and rendered the active editor's text. All four preview commands, the Side Panel's included, now find what to preview in one place: while a text editor shows the file, the preview reads what the editor shows and follows its cursor; otherwise it reads the file itself. With neither an argument nor an active editor the user is told to open a Markdown file first, and a file that cannot be opened is reported by all three commands, where `Open Preview` used to fail silently ([#2495](https://github.com/shd101wyy/vscode-markdown-preview-enhanced/pull/2495) by @shd101wyy; [#2494](https://github.com/shd101wyy/vscode-markdown-preview-enhanced/issues/2494) reported by @1684838553).

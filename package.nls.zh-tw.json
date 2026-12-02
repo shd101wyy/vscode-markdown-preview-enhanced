@@ -44,6 +44,7 @@
   "markdown-preview-enhanced.liveUpdate.description": "在原始內容變更時即時重新渲染預覽，無需儲存原始緩衝區。若停用，則僅在緩衝區儲存到磁碟時才重新渲染預覽。",
   "markdown-preview-enhanced.liveUpdateDebounceMs.description": "即時更新的去抖動時間（毫秒）。較高的值可降低 CPU 佔用，但回應可能變慢；較低的值回饋更及時，但可能影響效能。",
   "markdown-preview-enhanced.previewMode.markdownDescription": "- **Single Preview**：所有編輯器只顯示一個預覽。\n- **Multiple Previews**：顯示多個預覽，每個編輯器擁有各自的預覽。\n- **Previews Only**：不顯示編輯器，只顯示預覽。你可以使用預覽內的編輯器來編輯 Markdown。\n\n變更後需要重新啟動。",
+  "markdown-preview-enhanced.showPreviewTabTitlePrefix.description": "在預覽分頁標題中顯示「Preview 」前綴。",
   "markdown-preview-enhanced.automaticallyShowPreviewOfMarkdownBeingEdited.description": "自動顯示正在編輯的 Markdown 的預覽。",
   "markdown-preview-enhanced.disableAutoPreviewForUriSchemes.markdownDescription": "要從 `automaticallyShowPreviewOfMarkdownBeingEdited` 功能中排除的 URI scheme 清單（例如 `vscode-notebook-cell`）。符合這些 scheme 的檔案不會觸發自動預覽。",
   "markdown-preview-enhanced.disableAutoPreviewForFilePatterns.markdownDescription": "要從 `automaticallyShowPreviewOfMarkdownBeingEdited` 功能中排除的檔案名稱模式清單（例如 `*.note.md`）。檔案名稱符合其中任一模式的檔案不會觸發自動預覽。支援使用 `*` 作為萬用字元。比對針對檔案的基本名稱（而非完整路徑）進行，且不區分大小寫。",

@@ -44,6 +44,7 @@
   "markdown-preview-enhanced.liveUpdate.description": "ソースバッファーを保存しなくても、ソースの内容の変更に合わせてプレビューを再レンダリングします。無効にすると、バッファーがディスクに保存されたときにのみプレビューが再レンダリングされます。",
   "markdown-preview-enhanced.liveUpdateDebounceMs.description": "ライブ更新のデバウンス時間（ミリ秒）。値を大きくすると CPU 使用率は下がりますが、応答が遅く感じられる場合があります。値を小さくすると反応は速くなりますが、パフォーマンスに影響する場合があります。",
   "markdown-preview-enhanced.previewMode.markdownDescription": "- **Single Preview**: すべてのエディターに対して 1 つのプレビューのみが表示されます。\n- **Multiple Previews**: 複数のプレビューが表示されます。各エディターが独自のプレビューを持ちます。\n- **Previews Only**: エディターは表示されず、プレビューのみが表示されます。プレビュー内のエディターで Markdown を編集できます。\n\n変更後に再起動が必要です。",
+  "markdown-preview-enhanced.showPreviewTabTitlePrefix.description": "プレビュータブのタイトルに「Preview 」プレフィックスを表示します。",
   "markdown-preview-enhanced.automaticallyShowPreviewOfMarkdownBeingEdited.description": "編集中の Markdown のプレビューを自動的に表示します。",
   "markdown-preview-enhanced.disableAutoPreviewForUriSchemes.markdownDescription": "`automaticallyShowPreviewOfMarkdownBeingEdited` 機能から除外する URI スキームのリスト（例: `vscode-notebook-cell`）。これらのスキームに一致するファイルは自動プレビューをトリガーしません。",
   "markdown-preview-enhanced.disableAutoPreviewForFilePatterns.markdownDescription": "`automaticallyShowPreviewOfMarkdownBeingEdited` 機能から除外するファイル名パターンのリスト（例: `*.note.md`）。いずれかのパターンに一致する名前のファイルは自動プレビューをトリガーしません。ワイルドカードとして `*` を使用できます。照合はファイルのベース名（フルパスではなく）に対して行われ、大文字と小文字を区別しません。",
