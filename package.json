@@ -926,6 +926,11 @@
           "default": true,
           "type": "boolean"
         },
+        "markdown-preview-enhanced.mouseWheelZoom": {
+          "description": "%markdown-preview-enhanced.mouseWheelZoom.description%",
+          "default": true,
+          "type": "boolean"
+        },
         "markdown-preview-enhanced.aiTranslationProvider": {
           "description": "%markdown-preview-enhanced.aiTranslationProvider.description%",
           "default": "",

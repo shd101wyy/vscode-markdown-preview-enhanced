@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Features
 
 - **The `"Preview "` prefix in preview tab titles can be turned off** — adds `markdown-preview-enhanced.showPreviewTabTitlePrefix` (default `true`). When set to `false`, preview tabs show `<filename>` (or `[Locked] <filename>` when locked) instead of `Preview <filename>` / `Preview [Locked] <filename>`, across regular preview panels, custom editor tabs, lock toggles, refreshes, and live configuration updates. Also fixes refreshing a locked single preview dropping `[Locked]` from its tab title ([#2505](https://github.com/shd101wyy/vscode-markdown-preview-enhanced/pull/2505) by @shd101wyy; [#2503](https://github.com/shd101wyy/vscode-markdown-preview-enhanced/issues/2503) reported by @wjkbfq).
+- **`Ctrl`/`Cmd` + mouse wheel zoom in the preview can be turned off** — the new `mouseWheelZoom` setting (default: on). Turn it off so holding `Ctrl` (or `Cmd` on macOS) while scrolling no longer zooms the preview; other zoom controls (keyboard shortcuts, context menu, footer buttons, and commands) continue to work ([#2500](https://github.com/shd101wyy/vscode-markdown-preview-enhanced/pull/2500) by @shd101wyy; [#2499](https://github.com/shd101wyy/vscode-markdown-preview-enhanced/issues/2499) reported by @allguitars). It needs a crossnote release that contains [crossnote#648](https://github.com/shd101wyy/crossnote/pull/648); until the extension pins one, the setting changes nothing.
 
 ### Bug fixes
 
