@@ -622,7 +622,9 @@
           "enum": [
             "beige.css",
             "black.css",
+            "black-contrast.css",
             "blood.css",
+            "dracula.css",
             "league.css",
             "moon.css",
             "night.css",
@@ -632,6 +634,7 @@
             "solarized.css",
             "vscode.css",
             "white.css",
+            "white-contrast.css",
             "none.css"
           ]
         },
