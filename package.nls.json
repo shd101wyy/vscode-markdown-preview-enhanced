@@ -138,6 +138,7 @@
   "markdown-preview-enhanced.enablePreviewZenMode.description": "Enable this option will hide unnecessary UI elements in preview unless your mouse is over it.",
   "markdown-preview-enhanced.useVSCodeThemeForContextMenu.description": "When enabled, the context menu in preview inherits VS Code's theme colors and font instead of the default styling.",
   "markdown-preview-enhanced.enablePreviewContextMenu.description": "Show the extension's custom right-click menu in the preview. Disable it to fall back to the browser's native context menu, with its usual Copy/Paste entries.",
+  "markdown-preview-enhanced.enablePreviewContextMenuAnimation.description": "Fade the custom right-click menu of the preview in and out. Disable it to open and close the menu without the fade, like the menus of VS Code.",
   "markdown-preview-enhanced.enableImageLightbox.description": "Click an image in the preview to view it in a full-screen lightbox overlay. Press Escape or click the backdrop to close.",
   "markdown-preview-enhanced.mouseWheelZoom.description": "Zoom the preview when using the mouse wheel while holding Ctrl (or Cmd on macOS). Disable it to prevent accidental zooming while scrolling; other zoom controls continue to work.",
   "markdown-preview-enhanced.aiTranslationProvider.description": "AI provider id for the Translate feature, e.g. \"openai\", \"anthropic\", \"minimax-cn\", \"deepseek\". See @earendil-works/pi-ai provider list.",
