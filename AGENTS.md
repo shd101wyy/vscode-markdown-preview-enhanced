@@ -67,6 +67,25 @@ The native extension (`out/native/extension.js`) is bundled by esbuild with `pla
 - For manual testing, press **F5** in VS Code to launch the Extension Development Host.
 - After making changes to `build.js` or `src/`, run `pnpm build` then reload the Extension Development Host (`Developer: Reload Window`).
 
+### Test the web extension too
+
+The extension also ships as a web extension (the `"browser"` entry of `package.json`), and there it is built and runs differently: crossnote and its Node dependencies are bundled for the browser, and the extension runs in a web worker of the browser. A change that passes every test and every check on the desktop can still keep the extension from activating, or a file of a note from loading, on the web.
+
+**After a change to `build.js`, to `src/` or to the pinned crossnote, test the web extension in VS Code for the Web as well. A run on the desktop is not a test of it.**
+
+- CI runs `pnpm test:web` on every push and pull request (the `Test the web extension` job of `.github/workflows/test.yml`): it builds the web bundle in its dev mode, runs VS Code for the Web in Playwright's Chromium and checks what the preview does there (`test/web/checks.js`: the extension activates and the note renders with a Mermaid diagram and math, scroll sync in both directions, zoom, the page's base, a local image, a relative link opening the other note, a presentation with the theme of the setting). When it fails, the job uploads the screenshots and the report.
+- Run it yourself before pushing: `pnpm test:web` with Node 20 or later (`@vscode/test-web` and Playwright need it), after `pnpm exec playwright-core install chromium`. It builds the dev-mode web bundle into `out/web/`; `pnpm build` makes the production one again.
+- To look at it by hand, `pnpm run-in-browser` starts the same dev-mode build on `http://localhost:3000/`, with crossnote's files served from `http://localhost:6789/`. Open the address in a browser, open a folder in it, open a Markdown file and run `Markdown Preview Enhanced: Open Preview to the Side`.
+- A packaged web extension does not use the local server: it loads crossnote from `https://cdn.jsdelivr.net/npm/crossnote@<version>/out/`. After the pin changes, that version has to be on npm before a packaged build can be tested.
+
+When something does not show:
+
+- The server has to be bound to `localhost`, not `127.0.0.1`: bound to `127.0.0.1` the extension host does not start (`Failed to construct 'URL': Invalid URL`) and no extension runs, while their commands are still listed in the palette.
+- An extension that fails to activate says so in the browser console (`Activating extension '…' failed`, with the error) and under `Developer: Show Running Extensions`. A preview command that cannot run shows a dialog.
+- In VS Code for the Web 1.149 a webview that is created right after another one was closed stayed without its page in every run we saw, with VS Code's own Markdown preview as well. Before blaming the extension for an empty preview that follows a closed one, reload the window and open the preview once.
+- Quick Open does not find the files of the folder there (the test server has no file search provider): open files from the Explorer.
+- The Settings editor opens as a floating editor. With it focused, `View: Close Editor` closes the active editor of the group behind it as well.
+
 ## Release Process
 
 Releases are automated via [`.github/workflows/release.yml`](.github/workflows/release.yml), triggered manually (**workflow_dispatch**) with a `bump` level of `patch` / `minor` / `major` / `prerelease`. Do **not** bump `package.json` or cut tags by hand.
@@ -87,6 +106,7 @@ The extension's `CHANGELOG.md` should carry everything users of **this** extensi
 - When a crossnote release is picked up (dependency pin bump), copy its changelog entries into the extension's `[Unreleased]` **verbatim** — same bold lead, same body wording, same links — under an umbrella line naming the crossnote release (e.g. "The following entries are taken verbatim from crossnote X.Y.Z"). Do not rewrite or paraphrase them.
 - Remove duplicates: omit a crossnote entry whose content an extension-specific entry already covers, and keep extension-specific entries (new commands, settings, `engines.vscode` changes) separate and unique to this repo. Extension-only context (e.g. linking the extension issue a crossnote fix resolves) belongs in the umbrella line, not inside the copied entries.
 - Verbatim copying preserves the crossnote issue/PR links and contributor credits (`by @author` / `Reported by @author`) automatically — never strip them. Note the release tag has no `v` prefix: `…/crossnote/releases/tag/0.9.35`.
+- **One entry per change, kept short** (the rule crossnote's changelog follows too): an entry of this extension's own is a bold lead that says what changed, a sentence or two on what was wrong and what is different now (a behavior change a user has to know about included), and its links — how something was found, verified or implemented belongs in the pull request. A PR that continues a change that is still under `[Unreleased]` extends that change's entry instead of adding one, and its entry is written once the PR is open, with its number. Before dispatching a release, go through `[Unreleased]` and fold what describes one change into one entry — the steps of one dependency upgrade, a fix and its follow-up — keeping every link and credit of the entries folded. The entries picked up verbatim from crossnote stay as crossnote wrote them.
 
 ### Branch protection on `develop`
 

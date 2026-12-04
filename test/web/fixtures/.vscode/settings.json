@@ -1,0 +1,9 @@
+{
+  "workbench.startupEditor": "none",
+  "workbench.tips.enabled": false,
+  "window.newWindowDimensions": "maximized",
+  "workbench.colorTheme": "Default Light Modern",
+  "markdown-preview-enhanced.scrollSync": true,
+  "markdown-preview-enhanced.useLocalDomains": false,
+  "markdown-preview-enhanced.revealjsTheme": "dracula.css"
+}

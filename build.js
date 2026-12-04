@@ -156,7 +156,10 @@ const webConfig = {
   define: {
     // eslint-disable-next-line @typescript-eslint/naming-convention
     // window: 'globalThis',
-    // global: 'globalThis',
+    // A web worker has no `global`, and the Node packages crossnote depends on
+    // read it while they load (isexe, which cross-spawn requires at the top
+    // level): without this the extension cannot be activated on the web.
+    'global': 'globalThis',
     // window: "globalThis",
     'window': JSON.stringify(defaultWindow),
     // document: JSON.stringify(defaultDocument),

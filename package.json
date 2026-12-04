@@ -38,10 +38,11 @@
     "run-in-browser:watch": "node build.js --web-dev && concurrently \"vscode-test-web --browser none --extensionDevelopmentPath=. ${SERVE_DIR:-.}\" \"npx http-server ./crossnote -p 6789 --cors\" \"node build.js --watch\"",
     "run-in-vscode-dev": "npx serve --cors -l 5000 --ssl-cert $HOME/certs/localhost.pem --ssl-key $HOME/certs/localhost-key.pem",
     "test": "pnpm test:unit",
-    "test:unit": "mocha --ui tdd --reporter spec test/ai-translation-cache.test.js test/block-id-helpers.test.js test/build-artifacts.test.js test/crossnote-enum-settings.test.js test/crossnote-serve-output.test.js test/current-preview-source.test.js test/custom-editor-options.test.js test/custom-editor-single-preview.test.js test/editor-associations.test.js test/editor-screen-position.test.js test/editor-screen-rows.test.js test/filesystem-root-warning.test.js test/find-fragment-target-line.test.js test/image-helper.test.js test/l10n-bundles.test.js test/line-fragment.test.js test/native-runtime-compat.test.js test/preview-command-target.test.js test/preview-source-integration.test.js test/preview-tab-title.test.js test/rank-by-closeness.test.js test/same-file-wikilink.test.js test/side-panel-preview.test.js test/task-checkbox.test.js test/trusted-script-roots.test.js test/unc-path-preview.test.js test/wikilink-file-name-case.test.js test/wikilink-helpers.test.js test/wikilink-piped-link.test.js",
+    "test:unit": "mocha --ui tdd --reporter spec test/ai-translation-cache.test.js test/block-id-helpers.test.js test/build-artifacts.test.js test/crossnote-enum-settings.test.js test/crossnote-serve-output.test.js test/current-preview-source.test.js test/custom-editor-options.test.js test/custom-editor-single-preview.test.js test/editor-associations.test.js test/editor-screen-position.test.js test/editor-screen-rows.test.js test/filesystem-root-warning.test.js test/find-fragment-target-line.test.js test/image-helper.test.js test/l10n-bundles.test.js test/line-fragment.test.js test/native-runtime-compat.test.js test/preview-command-target.test.js test/preview-csp.test.js test/preview-local-files.test.js test/click-link-address.test.js test/preview-source-integration.test.js test/preview-tab-title.test.js test/rank-by-closeness.test.js test/same-file-wikilink.test.js test/side-panel-preview.test.js test/task-checkbox.test.js test/trusted-script-roots.test.js test/unc-path-preview.test.js test/wikilink-file-name-case.test.js test/wikilink-helpers.test.js test/wikilink-piped-link.test.js",
     "vscode:prepublish": "pnpm install --frozen-lockfile && pnpm build",
     "watch": "gulp copy-files && gulp clean-out && node build.js --watch",
-    "check:tsc": "tsc --noEmit"
+    "check:tsc": "tsc --noEmit",
+    "test:web": "pnpm exec gulp copy-files && node build.js --web-dev && node test/web/run.cjs"
   },
   "contributes": {
     "commands": [
@@ -622,7 +623,9 @@
           "enum": [
             "beige.css",
             "black.css",
+            "black-contrast.css",
             "blood.css",
+            "dracula.css",
             "league.css",
             "moon.css",
             "night.css",
@@ -632,6 +635,7 @@
             "solarized.css",
             "vscode.css",
             "white.css",
+            "white-contrast.css",
             "none.css"
           ]
         },
@@ -921,8 +925,18 @@
           "default": true,
           "type": "boolean"
         },
+        "markdown-preview-enhanced.enablePreviewContextMenuAnimation": {
+          "description": "%markdown-preview-enhanced.enablePreviewContextMenuAnimation.description%",
+          "default": true,
+          "type": "boolean"
+        },
         "markdown-preview-enhanced.enableImageLightbox": {
           "description": "%markdown-preview-enhanced.enableImageLightbox.description%",
+          "default": true,
+          "type": "boolean"
+        },
+        "markdown-preview-enhanced.mouseWheelZoom": {
+          "description": "%markdown-preview-enhanced.mouseWheelZoom.description%",
           "default": true,
           "type": "boolean"
         },
@@ -1167,7 +1181,7 @@
     "@types/crypto-js": "^4.1.2",
     "@types/vfile": "^3.0.2",
     "async-mutex": "^0.4.0",
-    "crossnote": "0.9.44",
+    "crossnote": "0.9.45",
     "crypto-js": "^4.2.0"
   },
   "devDependencies": {
@@ -1194,7 +1208,8 @@
     "typescript": "^5.2.2",
     "typescript-eslint": "^8",
     "webpack": "^5.104.1",
-    "webpack-cli": "^5.1.4"
+    "webpack-cli": "^5.1.4",
+    "playwright-core": "^1.62.1"
   },
   "engines": {
     "vscode": "^1.82.0"

@@ -1008,23 +1008,28 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
       .replace(/^vscode-resource:\/\//, '')
       .replace(/^vscode-webview-resource:\/\/(.+?)\//, '')
       .replace(/^file\/\/\//, '${scheme}:///')
-      // VSCode's webview resource URLs encode the source URI's authority
-      // into the host as `file+<encoded-authority>.vscode-resource.vscode-cdn.net`.
-      // Non-[a-z0-9-] chars in the authority are encoded as `-XXXX` (4-digit
-      // hex char code; e.g. `.` -> `-002e`). Decode it back so that
-      // workspaces on a remote host (WSL via \\wsl.localhost\, SSH-Remote)
-      // keep their authority when handed to `vscode.Uri.parse`. The
-      // catch-all replacement below strips the entire host, yielding a
-      // broken `file:///Ubuntu/...` URI whose fsPath has no UNC prefix and
-      // resolves to nothing on the local Windows filesystem.
+      // VSCode's webview resource URLs encode the source URI's scheme and
+      // authority into the host as
+      // `<scheme>+<encoded-authority>.vscode-resource.vscode-cdn.net`:
+      // `file+…` for a file on disk, `vscode-vfs+github` for a folder of a
+      // GitHub repository in the web extension. Non-[a-z0-9-] chars in the
+      // authority are encoded as `-XXXX` (4-digit hex char code; e.g. `.` ->
+      // `-002e`). Decode both back so that the URI handed to
+      // `vscode.Uri.parse` keeps them: workspaces on a remote host (WSL via
+      // \\wsl.localhost\, SSH-Remote) keep their authority — the catch-all
+      // replacement below strips the entire host, yielding a broken
+      // `file:///Ubuntu/...` URI whose fsPath has no UNC prefix and resolves
+      // to nothing on the local Windows filesystem — and in the web extension
+      // the URI keeps the folder of its file system, without which it is no
+      // file of the workspace.
       .replace(
-        /^https:\/\/file\+([^./]*)\.vscode-resource\.vscode-cdn\.net\//,
-        (_match, encodedAuthority: string) => {
+        /^https:\/\/([a-z][a-z0-9-]*)\+([^./]*)\.vscode-resource\.vscode-cdn\.net\//,
+        (_match, resourceScheme: string, encodedAuthority: string) => {
           const authority = encodedAuthority.replace(
             /-([0-9a-f]{4})/gi,
             (_m, hex: string) => String.fromCharCode(parseInt(hex, 16)),
           );
-          return `${scheme}://${authority}/`;
+          return `${resourceScheme}://${authority}/`;
         },
       )
       .replace(/^https:\/\/.+\.vscode-cdn.net\//, `${scheme}:///`)

@@ -7,6 +7,7 @@
 
 ## same as in .gitignore
 .vscode-test
+.vscode-test-web
 *.vsix
 node_modules
 out
@@ -16,3 +17,6 @@ tsconfig.json
 mume
 crossnote
 package.json
+
+## the notes of the web extension test: their lines are what the checks count
+test/web/fixtures
