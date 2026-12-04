@@ -67,6 +67,25 @@ The native extension (`out/native/extension.js`) is bundled by esbuild with `pla
 - For manual testing, press **F5** in VS Code to launch the Extension Development Host.
 - After making changes to `build.js` or `src/`, run `pnpm build` then reload the Extension Development Host (`Developer: Reload Window`).
 
+### Test the web extension too
+
+The extension also ships as a web extension (the `"browser"` entry of `package.json`), and there it is built and runs differently: crossnote and its Node dependencies are bundled for the browser, and the extension runs in a web worker of the browser. A change that passes every test and every check on the desktop can still keep the extension from activating, or a file of a note from loading, on the web.
+
+**After a change to `build.js`, to `src/` or to the pinned crossnote, test the web extension in VS Code for the Web as well. A run on the desktop is not a test of it.**
+
+1. `pnpm run-in-browser` builds the web bundle in its dev mode (`node build.js --web-dev`) and starts VS Code for the Web on `http://localhost:3000/`, with crossnote's files served from `http://localhost:6789/`. `@vscode/test-web` needs Node 20+, so this one command does not run in the Node 18 shell.
+2. Open `http://localhost:3000/` in a browser, open a folder in it, open a Markdown file and run `Markdown Preview Enhanced: Open Preview to the Side`.
+3. Check what the desktop check covers — the note, a Mermaid diagram, math, scroll sync in both directions, zoom, the context menu, a presentation and its theme — and what takes another path on the web: a local image of the note is shown, and a click on a relative link opens the other note.
+4. A packaged web extension does not use the local server: it loads crossnote from `https://cdn.jsdelivr.net/npm/crossnote@<version>/out/`. After the pin changes, that version has to be on npm before a packaged build can be tested.
+
+When something does not show:
+
+- The server has to be bound to `localhost`, not `127.0.0.1`: bound to `127.0.0.1` the extension host does not start (`Failed to construct 'URL': Invalid URL`) and no extension runs, while their commands are still listed in the palette.
+- An extension that fails to activate says so in the browser console (`Activating extension '…' failed`, with the error) and under `Developer: Show Running Extensions`. A preview command that cannot run shows a dialog.
+- In VS Code for the Web 1.149 a webview that is created right after another one was closed stayed without its page in every run we saw, with VS Code's own Markdown preview as well. Before blaming the extension for an empty preview that follows a closed one, reload the window and open the preview once.
+- Quick Open does not find the files of the folder there (the test server has no file search provider): open files from the Explorer.
+- The Settings editor opens as a floating editor. With it focused, `View: Close Editor` closes the active editor of the group behind it as well.
+
 ## Release Process
 
 Releases are automated via [`.github/workflows/release.yml`](.github/workflows/release.yml), triggered manually (**workflow_dispatch**) with a `bump` level of `patch` / `minor` / `major` / `prerelease`. Do **not** bump `package.json` or cut tags by hand.
