@@ -78,6 +78,9 @@ importers:
       mocha:
         specifier: ^6.1.4
         version: 6.2.3
+      playwright-core:
+        specifier: ^1.62.1
+        version: 1.62.1
       prettier:
         specifier: ^3
         version: 3.9.6

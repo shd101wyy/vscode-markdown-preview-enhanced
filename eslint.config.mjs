@@ -22,6 +22,10 @@ export default tseslint.config(
       'node_modules/**',
       'out/**',
       'crossnote/**',
+      // What `pnpm run-in-browser` and `pnpm test:web` download into the
+      // repository: VS Code for the Web itself.
+      '.vscode-test/**',
+      '.vscode-test-web/**',
       '**/*.d.ts',
       'build.js',
       'gulpfile.js',

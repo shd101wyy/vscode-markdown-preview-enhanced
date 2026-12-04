@@ -82,3 +82,42 @@ jobs:
           registryUrl: https://open-vsx.org
           extensionFile: ${{ steps.dry_run_vsix.outputs.vsixPath }}
           dependencies: false
+  # The job above gates the extension on Node 18, the runtime of the
+  # extension host on the desktop. The web extension runs in a browser, where
+  # crossnote and its Node dependencies are bundled differently and a file of
+  # a note reaches the preview through the file system of the workspace: a
+  # change that passes every test on the desktop can still keep the web
+  # extension from activating, or a file from loading. `test:web` runs it in
+  # VS Code for the Web and checks what the preview does there.
+  web:
+    name: "Test the web extension"
+    # `@vscode/test-web` and Playwright need Node 20 or later, and Playwright
+    # has no Chromium build for the newest Ubuntu runner image, so it is
+    # pinned.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: 'Check out code'
+        uses: actions/checkout@v3
+      - name: 'Install pnpm'
+        uses: pnpm/action-setup@v4
+        # The pnpm version is read from the packageManager field in package.json
+      - name: 'Install nodejs 20'
+        uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+          cache: pnpm
+      - name: 'Install dependencies'
+        run: pnpm install --frozen-lockfile
+      - name: 'Install Chromium'
+        run: pnpm exec playwright-core install --with-deps --only-shell chromium
+      - name: 'Test the web extension'
+        run: pnpm run test:web
+      # The screenshots and the report say what the workbench showed.
+      - name: 'Upload what the run saw'
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-extension-test
+          path: test/web/output
+          if-no-files-found: ignore

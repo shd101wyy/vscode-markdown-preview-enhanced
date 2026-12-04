@@ -10,3 +10,5 @@ pnpm-debug.log*
 .mimosa
 .v2c
 .video_agent
+## the screenshots and the report of the web extension test
+test/web/output

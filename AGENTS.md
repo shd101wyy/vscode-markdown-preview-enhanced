@@ -73,10 +73,10 @@ The extension also ships as a web extension (the `"browser"` entry of `package.j
 
 **After a change to `build.js`, to `src/` or to the pinned crossnote, test the web extension in VS Code for the Web as well. A run on the desktop is not a test of it.**
 
-1. `pnpm run-in-browser` builds the web bundle in its dev mode (`node build.js --web-dev`) and starts VS Code for the Web on `http://localhost:3000/`, with crossnote's files served from `http://localhost:6789/`. `@vscode/test-web` needs Node 20+, so this one command does not run in the Node 18 shell.
-2. Open `http://localhost:3000/` in a browser, open a folder in it, open a Markdown file and run `Markdown Preview Enhanced: Open Preview to the Side`.
-3. Check what the desktop check covers — the note, a Mermaid diagram, math, scroll sync in both directions, zoom, the context menu, a presentation and its theme — and what takes another path on the web: a local image of the note is shown, and a click on a relative link opens the other note.
-4. A packaged web extension does not use the local server: it loads crossnote from `https://cdn.jsdelivr.net/npm/crossnote@<version>/out/`. After the pin changes, that version has to be on npm before a packaged build can be tested.
+- CI runs `pnpm test:web` on every push and pull request (the `Test the web extension` job of `.github/workflows/test.yml`): it builds the web bundle in its dev mode, runs VS Code for the Web in Playwright's Chromium and checks what the preview does there (`test/web/checks.js`: the extension activates and the note renders with a Mermaid diagram and math, scroll sync in both directions, zoom, the page's base, a local image, a relative link opening the other note, a presentation with the theme of the setting). When it fails, the job uploads the screenshots and the report.
+- Run it yourself before pushing: `pnpm test:web` with Node 20 or later (`@vscode/test-web` and Playwright need it), after `pnpm exec playwright-core install chromium`. It builds the dev-mode web bundle into `out/web/`; `pnpm build` makes the production one again.
+- To look at it by hand, `pnpm run-in-browser` starts the same dev-mode build on `http://localhost:3000/`, with crossnote's files served from `http://localhost:6789/`. Open the address in a browser, open a folder in it, open a Markdown file and run `Markdown Preview Enhanced: Open Preview to the Side`.
+- A packaged web extension does not use the local server: it loads crossnote from `https://cdn.jsdelivr.net/npm/crossnote@<version>/out/`. After the pin changes, that version has to be on npm before a packaged build can be tested.
 
 When something does not show:
 
