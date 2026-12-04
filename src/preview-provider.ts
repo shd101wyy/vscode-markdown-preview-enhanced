@@ -148,9 +148,29 @@ export function isWebviewPanel(
 /**
  * Crossnote's type declarations expect `vscode.WebviewPanel` even though
  * `addFileProtocol` only accesses `surface.webview.asWebviewUri(...)` at runtime.
+ *
+ * Crossnote resolves the local file of a note to a path and asks for the
+ * webview URI of `vscode.Uri.file(path)`. On the web the workspace is on a
+ * file system of its own (`vscode-vfs:`, `vscode-remote:`, …), which a `file:`
+ * URI does not name: an image asked for this way did not load. There the path
+ * is put on the file system of the note first.
  */
-function asCrossnoteWebviewPanel(surface: PreviewSurface): vscode.WebviewPanel {
-  return surface as unknown as vscode.WebviewPanel;
+export function asCrossnoteWebviewPanel(
+  surface: PreviewSurface,
+  sourceUri: vscode.Uri,
+): vscode.WebviewPanel {
+  if (!isVSCodeWebExtension() || sourceUri.scheme === 'file') {
+    return surface as unknown as vscode.WebviewPanel;
+  }
+  const { scheme, authority } = sourceUri;
+  return {
+    webview: {
+      asWebviewUri: (uri: vscode.Uri) =>
+        surface.webview.asWebviewUri(
+          uri.scheme === 'file' ? uri.with({ scheme, authority }) : uri,
+        ),
+    },
+  } as unknown as vscode.WebviewPanel;
 }
 
 export function dispatchPreviewWebviewMessage(
@@ -189,33 +209,47 @@ export function dispatchPreviewWebviewMessage(
  *
  * - `script-src` / `style-src`: only webview resources (`cspSource`,
  *   i.e. localResourceRoots + the extension bundle), https CDNs (MathJax,
- *   KaTeX fonts, mermaid zenuml module), and inline code. Inline is
- *   required because crossnote emits its configuration (`MERMAID_CONFIG`,
- *   MathJax setup, reveal init, …) as inline `<script>` blocks; the
- *   executable-script attack surface is instead gated by crossnote's
- *   script stripping + `previewScriptsEnabled`, not by CSP.
- * - `object-src`/`form-action` `'none'`: plugins and form submissions
- *   have no legitimate use in a preview.
+ *   KaTeX fonts, mermaid zenuml module), inline code, and — in the dev mode
+ *   of the web extension only — the local server crossnote's files are
+ *   loaded from over plain HTTP. Inline is required because crossnote emits
+ *   its configuration (`MERMAID_CONFIG`, MathJax setup, reveal init, …) as
+ *   inline `<script>` blocks; the executable-script attack surface is instead
+ *   gated by crossnote's script stripping + `previewScriptsEnabled`, not by
+ *   CSP.
+ * - `object-src`/`form-action` `'none'`: plugins and form submissions have
+ *   no legitimate use in a preview.
  * - other directives are left permissive on purpose — images, media and
  *   frames come from arbitrary user markdown, and the sanitizer already
  *   forces `sandbox=""` on every iframe.
  */
-function buildPreviewCSP(surface: PreviewSurface): string {
+export function buildPreviewCSP(
+  surface: PreviewSurface,
+  sourceScheme: string,
+): string {
   const cspSource = surface.webview.cspSource;
+  // The dev mode of the web extension (`node build.js --web-dev`) loads
+  // crossnote's files from the local server that `run-in-browser` starts,
+  // `http-server ./crossnote -p 6789`; the shipped one loads them from a CDN
+  // over HTTPS.
+  const devServer = isVSCodewebExtensionDevMode()
+    ? ' http://localhost:6789'
+    : '';
   return [
-    `script-src ${cspSource} https: 'unsafe-inline'`,
-    `style-src ${cspSource} https: data: 'unsafe-inline'`,
+    `script-src ${cspSource} https:${devServer} 'unsafe-inline'`,
+    `style-src ${cspSource} https: data:${devServer} 'unsafe-inline'`,
     `img-src * data: blob:`,
-    `font-src ${cspSource} https: data:`,
-    `connect-src ${cspSource} https: data: blob:`,
+    `font-src ${cspSource} https: data:${devServer}`,
+    `connect-src ${cspSource} https: data: blob:${devServer}`,
     `media-src * data: blob:`,
     `frame-src https: file: data: blob:`,
-    `worker-src ${cspSource} blob:`,
+    `worker-src ${cspSource} blob:${devServer}`,
     `object-src 'none'`,
     `form-action 'none'`,
-    // The React app appends the <base> tag at runtime from sourceUri
-    // (file:// natively, https:// in the web extension).
-    `base-uri ${cspSource} https: file:`,
+    // The React app appends the <base> tag at runtime from the source URI:
+    // `file:` on the desktop; on the web, the scheme of the workspace's file
+    // system (`vscode-vfs:`, `vscode-remote:`, …). Relative links and images
+    // resolve against it.
+    `base-uri ${cspSource} https: file:${devServer} ${sourceScheme}:`,
   ].join('; ');
 }
 
@@ -833,8 +867,8 @@ export class PreviewProvider {
           ),
           ...{ locale: vscode.env.language },
         },
-        contentSecurityPolicy: buildPreviewCSP(surface),
-        vscodePreviewPanel: asCrossnoteWebviewPanel(surface),
+        contentSecurityPolicy: buildPreviewCSP(surface, sourceUri.scheme),
+        vscodePreviewPanel: asCrossnoteWebviewPanel(surface, sourceUri),
         isVSCodeWebExtension: isVSCodeWebExtension(),
         head,
       });
@@ -1340,7 +1374,7 @@ export class PreviewProvider {
             useRelativeFilePath: false,
             hideFrontMatter: false,
             triggeredBySave,
-            vscodePreviewPanel: asCrossnoteWebviewPanel(preview),
+            vscodePreviewPanel: asCrossnoteWebviewPanel(preview, sourceUri),
           });
 
           // Discard if a newer render has taken over for this sourceUri or the
@@ -1985,7 +2019,7 @@ export class PreviewProvider {
           isForPreview: true,
           useRelativeFilePath: false,
           hideFrontMatter: false,
-          vscodePreviewPanel: asCrossnoteWebviewPanel(preview),
+          vscodePreviewPanel: asCrossnoteWebviewPanel(preview, sourceUri),
         });
         // Aborted translation? Stop refreshing.
         if (
