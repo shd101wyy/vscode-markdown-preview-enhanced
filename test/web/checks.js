@@ -273,6 +273,20 @@ module.exports = async function runChecks(workbench, { check, note, shot }) {
     }, name);
 
   /**
+   * The file the Explorer has selected: it selects the file of the active
+   * editor when that is a file of the folder.
+   */
+  const explorerSelection = () =>
+    workbench.evaluate(() => {
+      const row = document.querySelector(
+        '.explorer-folders-view .monaco-list-row.selected',
+      );
+      return (
+        (row && (row.querySelector('.label-name') || {}).textContent) || null
+      );
+    });
+
+  /**
    * Activates the group of the note that is open: the first group with a text
    * editor and no preview tab. A file opened from the Explorer goes to the
    * active group, and after a click in the preview that is the preview's
@@ -594,6 +608,7 @@ module.exports = async function runChecks(workbench, { check, note, shot }) {
     ).find((a) => /fixture\.md$/.test(a.getAttribute('href') || ''));
     return {
       base: document.baseURI,
+      link: link.getAttribute('href'),
       image: {
         attribute: img.getAttribute('src'),
         loaded: img.complete && img.naturalWidth > 0,
@@ -629,11 +644,29 @@ module.exports = async function runChecks(workbench, { check, note, shot }) {
     (groups) => groups.some((g) => g.active === 'fixture.md'),
     10000,
   ).catch((error) => String(error));
+  // The other note has to be opened as a file of the folder. The file system
+  // of the test server also answers an address without the folder of the
+  // file system (`vscode-test-web:///…` for `vscode-test-web://mount/…`), so
+  // the tab alone does not show whether the address was read whole; VS Code
+  // takes such an address for no file of the folder and does not reveal it in
+  // the Explorer.
+  const revealed = await until(
+    explorerSelection,
+    (name) => name === 'fixture.md',
+    5000,
+  ).catch(() => null);
   check(
-    'a click on a relative link opens the other note',
-    typeof opened === 'object',
-    typeof opened === 'object' ? opened.map((g) => g.tabs.join(' | ')) : opened,
+    'a click on a relative link opens the other note as a file of the folder',
+    typeof opened === 'object' && revealed === 'fixture.md',
+    {
+      opened:
+        typeof opened === 'object'
+          ? opened.map((g) => g.tabs.join(' | '))
+          : opened,
+      revealed,
+    },
   );
+  await shot('link-opened');
 
   // ---- 6. a presentation ---------------------------------------------------
   // The panel is the same; its page is written again.

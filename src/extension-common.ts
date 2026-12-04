@@ -1019,8 +1019,9 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
       // \\wsl.localhost\, SSH-Remote) keep their authority — the catch-all
       // replacement below strips the entire host, yielding a broken
       // `file:///Ubuntu/...` URI whose fsPath has no UNC prefix and resolves
-      // to nothing on the local Windows filesystem — and a file of the web
-      // extension is found at all.
+      // to nothing on the local Windows filesystem — and in the web extension
+      // the URI keeps the folder of its file system, without which it is no
+      // file of the workspace.
       .replace(
         /^https:\/\/([a-z][a-z0-9-]*)\+([^./]*)\.vscode-resource\.vscode-cdn\.net\//,
         (_match, resourceScheme: string, encodedAuthority: string) => {

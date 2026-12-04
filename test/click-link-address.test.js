@@ -9,8 +9,9 @@
  * of the file system: `file+.vscode-resource.vscode-cdn.net` for a file on
  * disk, `vscode-vfs+github.vscode-resource.vscode-cdn.net` for the folder of
  * a GitHub repository in the web extension. The host was decoded for `file+…`
- * only, so in the web extension the link led to a `file:` URI that named
- * nothing there. Compiled on the fly with esbuild like the other tests.
+ * only, so in the web extension the link lost the folder of its file system
+ * (`vscode-vfs:///…` for `vscode-vfs://github/…`), which is no file of the
+ * workspace. Compiled on the fly with esbuild like the other tests.
  */
 
 const assert = require('assert');
