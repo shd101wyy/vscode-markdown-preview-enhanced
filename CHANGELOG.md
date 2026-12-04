@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.42] - 2026-12-04
+
 ### Features
 
 - **The `"Preview "` prefix in preview tab titles can be turned off** — adds `markdown-preview-enhanced.showPreviewTabTitlePrefix` (default `true`). When set to `false`, preview tabs show `<filename>` (or `[Locked] <filename>` when locked) instead of `Preview <filename>` / `Preview [Locked] <filename>`, across regular preview panels, custom editor tabs, lock toggles, refreshes, and live configuration updates. Also fixes refreshing a locked single preview dropping `[Locked]` from its tab title ([#2505](https://github.com/shd101wyy/vscode-markdown-preview-enhanced/pull/2505) by @shd101wyy; [#2503](https://github.com/shd101wyy/vscode-markdown-preview-enhanced/issues/2503) reported by @wjkbfq).
