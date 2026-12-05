@@ -163,5 +163,6 @@
   "markdown-preview-enhanced.unlockSidePanelPreview.title": "Desbloquear vista previa del panel lateral",
   "markdown-preview-enhanced.refreshSidePanelPreview.title": "Actualizar vista previa del panel lateral",
   "markdown-preview-enhanced.openSidePanelSourceInEditor.title": "Abrir archivo fuente en el editor",
-  "markdown-preview-enhanced.popOutSidePanelPreviewToEditor.title": "Abrir vista previa en pestaña del editor"
+  "markdown-preview-enhanced.popOutSidePanelPreviewToEditor.title": "Abrir vista previa en pestaña del editor",
+  "workspaceTrust.description": "Los ajustes que deciden qué programas se ejecutan, desde dónde carga sus scripts la página, a dónde se envían o se guardan el texto y las imágenes de una nota, o dónde vive la configuración propia del usuario se ignoran en un área de trabajo que no es de confianza: de lo contrario, un repositorio podría establecerlos con solo incluir su propio `.vscode/settings.json`."
 }

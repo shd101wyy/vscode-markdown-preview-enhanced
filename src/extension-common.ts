@@ -1457,6 +1457,15 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
   );
 
   context.subscriptions.push(
+    vscode.workspace.onDidGrantWorkspaceTrust(() => {
+      // The notebooks were opened while the user did not vouch for the files
+      // of the workspace: none of its `.crossnote` directory was applied, and
+      // script execution was off. Both are read again now.
+      notebooksManager.updateAllNotebooksConfig();
+    }),
+  );
+
+  context.subscriptions.push(
     vscode.window.onDidChangeTextEditorSelection(async (event) => {
       if (isMarkdownFile(event.textEditor.document)) {
         const previewMode = getPreviewMode();

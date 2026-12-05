@@ -57,7 +57,7 @@ class NotebooksManager {
         this.notebooks[i].notebookPath.toString() ===
         workspaceFolderUri.toString()
       ) {
-        this.applyPreviewScripts(this.notebooks[i]);
+        this.applyHostFlags(this.notebooks[i]);
         return this.notebooks[i];
       }
     }
@@ -77,6 +77,11 @@ class NotebooksManager {
           workspaceFolderUri.scheme,
           workspaceFolderUri.authority,
         ),
+        // Said before crossnote reads anything: while the user does not
+        // vouch for the files of the workspace, none of its `.crossnote`
+        // directory is loaded there, and a note imports nothing from
+        // outside the workspace.
+        trusted: vscode.workspace.isTrusted,
         config: {},
       });
     } catch (error) {
@@ -84,7 +89,7 @@ class NotebooksManager {
       throw error;
     }
     this.notebooks.push(notebook);
-    this.applyPreviewScripts(notebook);
+    this.applyHostFlags(notebook);
     notebook.updateConfig(await this.loadNotebookConfig(uri));
     return notebook;
   }
@@ -197,15 +202,19 @@ class NotebooksManager {
       }
     }
 
-    // Workspace config
+    // Workspace config: the files of a workspace the user does not vouch for
+    // are the repository's, not the user's configuration. They are applied
+    // only once the workspace is trusted; a command that needs one of them
+    // still has it created.
     let workspaceConfig: Partial<NotebookConfig> = {};
+    const trusted = vscode.workspace.isTrusted;
     const workspaceConfigPath = vscode.Uri.joinPath(
       getWorkspaceFolderUri(uri),
       './.crossnote',
     );
     if (
-      (await notebook.fs.exists(workspaceConfigPath.fsPath)) ||
-      createWorkspaceConfigDirectoryIfNotExists
+      createWorkspaceConfigDirectoryIfNotExists ||
+      (trusted && (await notebook.fs.exists(workspaceConfigPath.fsPath)))
     ) {
       try {
         workspaceConfig = await loadConfigsInDirectory(
@@ -215,6 +224,9 @@ class NotebooksManager {
         );
       } catch (error) {
         console.error(error);
+      }
+      if (!trusted) {
+        workspaceConfig = {};
       }
     }
 
@@ -239,26 +251,35 @@ class NotebooksManager {
   }
 
   /**
-   * Apply the host-application preview-scripts flag to a notebook.
+   * Apply the host-only flags of crossnote to a notebook — the ones that are
+   * NOT part of `NotebookConfig`, so that no configuration file can set them.
    *
-   * `previewScriptsEnabled` is a crossnote host flag (NOT part of
-   * `NotebookConfig`): repository-controlled files (`.crossnote/config.js`,
-   * workspace `.vscode/settings.json`) can never set it. It is only ever
-   * derived from the application-scope `enablePreviewScripts` user setting
-   * — and requires the workspace to be trusted.
+   * `trusted` says whether the user vouches for the files of the workspace.
+   * While they do not, crossnote loads none of the workspace's `.crossnote`
+   * directory and a note imports nothing from outside the workspace. It is
+   * said again here at every use because VS Code grants trust to a workspace
+   * without restarting its extensions: the notebooks that were opened before
+   * stay, and learn of it.
    *
-   * `trustedScriptRoots` is the same kind of flag: the directories whose
-   * `head.html` scripts crossnote may load, besides the notebook's own. The
-   * global config directory is the one that matters — its `head.html` exists
-   * to apply to every preview, but the scripts beside it live outside every
-   * workspace, so without this they can never load. It is taken from the
-   * user-scope `configPath` only, so a repository cannot extend the trust to
-   * a directory outside itself, and it is empty whenever preview scripts are
-   * off.
+   * `previewScriptsEnabled` decides whether user-provided preview scripts may
+   * run in the preview webview. Repository-controlled files
+   * (`.crossnote/config.js`, workspace `.vscode/settings.json`) can never set
+   * it. It is only ever derived from the application-scope
+   * `enablePreviewScripts` user setting — and requires the workspace to be
+   * trusted.
+   *
+   * `trustedScriptRoots` names the directories whose `head.html` scripts
+   * crossnote may load, besides the notebook's own. The global config
+   * directory is the one that matters — its `head.html` exists to apply to
+   * every preview, but the scripts beside it live outside every workspace, so
+   * without this they can never load. It is taken from the user-scope
+   * `configPath` only, so a repository cannot extend the trust to a directory
+   * outside itself, and it is empty whenever preview scripts are off.
    */
-  private applyPreviewScripts(notebook: Notebook) {
+  private applyHostFlags(notebook: Notebook) {
+    notebook.trusted = vscode.workspace.isTrusted;
     notebook.previewScriptsEnabled =
-      vscode.workspace.isTrusted &&
+      notebook.trusted &&
       (getMPEConfig<boolean>('enablePreviewScripts') ?? false);
     notebook.trustedScriptRoots = notebook.previewScriptsEnabled
       ? [getUserScopeGlobalConfigPath()]
@@ -321,7 +342,7 @@ class NotebooksManager {
     // Update all notebooks config
     await Promise.all(
       this.notebooks.map(async (notebook) => {
-        this.applyPreviewScripts(notebook);
+        this.applyHostFlags(notebook);
         const config = await this.loadNotebookConfig(notebook.notebookPath);
         notebook.updateConfig(config);
       }),

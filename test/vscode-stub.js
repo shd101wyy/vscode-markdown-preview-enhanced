@@ -18,8 +18,13 @@ const recorder = {
   tabChangeHandlers: [],
   closeDocumentHandlers: [],
   configurationChangeHandlers: [],
+  trustGrantHandlers: [],
   createdPanels: [],
   shownDocuments: [],
+  /** What `Notebook.init` was given, once per notebook. */
+  notebookInits: [],
+  /** Every `loadConfigsInDirectory(directoryPath, fs, create)`. */
+  loadConfigsCalls: [],
   reset() {
     this.commands = new Map();
     this.executedCommands = [];
@@ -31,8 +36,11 @@ const recorder = {
     this.tabChangeHandlers = [];
     this.closeDocumentHandlers = [];
     this.configurationChangeHandlers = [];
+    this.trustGrantHandlers = [];
     this.createdPanels = [];
     this.shownDocuments = [];
+    this.notebookInits = [];
+    this.loadConfigsCalls = [];
     globalThis.__vscodeStubVersion = '1.107.0';
   },
 };
@@ -271,6 +279,10 @@ const VSCODE_STUB_SOURCE = `
         recorder.configurationChangeHandlers.push(handler);
         return disposable;
       },
+      onDidGrantWorkspaceTrust: (handler) => {
+        recorder.trustGrantHandlers.push(handler);
+        return disposable;
+      },
       onDidSaveTextDocument: event,
       onDidChangeTextDocument: event,
       onDidCloseTextDocument: (handler) => {
@@ -346,12 +358,24 @@ const VSCODE_STUB_SOURCE = `
 const CROSSNOTE_STUB_SOURCE = `
   module.exports = {
     Notebook: {
-      init: async ({ notebookPath, fs }) => ({
-        notebookPath,
-        notes: {},
-        config: {},
-        fs: { ...fs, exists: async () => false },
-        updateConfig: () => {},
+      init: async (args) => {
+        globalThis.__vscodeStubRecorder.notebookInits.push(args);
+        const notebook = {
+          notebookPath: args.notebookPath,
+          notes: {},
+          config: {},
+          // What a notebook answers while it is asked about a file of its
+          // directory: the stub has no disk.
+          fs: {
+            ...args.fs,
+            exists: async (filePath) =>
+              globalThis.__vscodeStubNotebookFsExists
+                ? globalThis.__vscodeStubNotebookFsExists(filePath)
+                : false,
+          },
+          updateConfig: (config) => {
+            notebook.config = { ...notebook.config, ...config };
+          },
         refreshNotesIfNotLoaded: async () => {
           globalThis.__vscodeStubNotebookRefreshes.push('ifNotLoaded');
           return {};
@@ -365,7 +389,9 @@ const CROSSNOTE_STUB_SOURCE = `
         getAllTags: async () => [],
         getNoteMarkdownEngine: () => globalThis.__crossnoteStubEngine(),
         clearAllNoteMarkdownEngineCaches: () => {},
-      }),
+        };
+        return notebook;
+      },
     },
     PreviewMode: {
       SinglePreview: 'Single Preview',
@@ -383,7 +409,11 @@ const CROSSNOTE_STUB_SOURCE = `
     },
     ImageUploader: {},
     getDefaultNotebookConfig: () => ({}),
-    loadConfigsInDirectory: async () => ({}),
+    loadConfigsInDirectory: async (directoryPath, _fs, create) => {
+      globalThis.__vscodeStubRecorder.loadConfigsCalls.push({ directoryPath, create });
+      // What the directory holds, as a test says it does.
+      return globalThis.__vscodeStubConfigs?.[directoryPath] ?? {};
+    },
     matter: (text) => {
       if (globalThis.__crossnoteStubMatter) {
         return globalThis.__crossnoteStubMatter(text);
@@ -432,6 +462,8 @@ globalThis.__vscodeStubOpenTextDocument = undefined;
 globalThis.__vscodeStubExecuteCommand = undefined;
 globalThis.__vscodeStubFsReadFile = undefined;
 globalThis.__vscodeStubFsStat = undefined;
+globalThis.__vscodeStubNotebookFsExists = undefined;
+globalThis.__vscodeStubConfigs = {};
 globalThis.__vscodeStubVersion = '1.107.0';
 function defaultMarkdownEngine() {
   return {
@@ -470,6 +502,17 @@ module.exports = {
   },
   setWorkspaceTrusted(trusted) {
     globalThis.__vscodeStubIsTrusted = trusted;
+  },
+  /** What a notebook's `fs.exists` answers; `false` for everything when unset. */
+  setNotebookFsExists(fn) {
+    globalThis.__vscodeStubNotebookFsExists = fn;
+  },
+  /**
+   * What each configuration directory holds, by its path — the files of a
+   * `.crossnote` directory, as `loadConfigsInDirectory` reads them.
+   */
+  setConfigDirectories(configs) {
+    globalThis.__vscodeStubConfigs = configs;
   },
   setActiveTextEditor(editor) {
     globalThis.__vscodeStubActiveTextEditor = editor;
