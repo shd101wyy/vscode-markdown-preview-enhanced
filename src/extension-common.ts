@@ -1457,6 +1457,16 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
   );
 
   context.subscriptions.push(
+    vscode.window.onDidChangeActiveTextEditor(() => {
+      // VS Code takes trust back without reloading the window and without an
+      // event of its own; the editor the user comes back to is where it shows.
+      if (notebooksManager.trustChanged()) {
+        notebooksManager.updateAllNotebooksConfig();
+      }
+    }),
+  );
+
+  context.subscriptions.push(
     vscode.workspace.onDidGrantWorkspaceTrust(() => {
       // The notebooks were opened while the user did not vouch for the files
       // of the workspace: none of its `.crossnote` directory was applied, and

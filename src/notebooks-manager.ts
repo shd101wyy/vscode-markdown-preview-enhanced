@@ -43,6 +43,12 @@ class NotebooksManager {
    */
   private refusedRootWarnedPaths: Set<string> = new Set();
 
+  /**
+   * The trust VS Code reported when the notebooks were last brought in line
+   * with it (see `syncTrust`).
+   */
+  private trustAsLastSeen: boolean = vscode.workspace.isTrusted;
+
   constructor(private context: vscode.ExtensionContext) {
     this.fileWatcher = new FileWatcher(this.context, this);
   }
@@ -50,6 +56,7 @@ class NotebooksManager {
   public async getNotebook(uri: vscode.Uri): Promise<Notebook> {
     const workspaceFolderUri = getWorkspaceFolderUri(uri);
     this.warnIfNotebookRootRefused(workspaceFolderUri);
+    this.syncTrust();
 
     // Check if workspaceUri already exists in this.notebooks
     for (let i = 0; i < this.notebooks.length; i++) {
@@ -89,8 +96,7 @@ class NotebooksManager {
       throw error;
     }
     this.notebooks.push(notebook);
-    this.applyHostFlags(notebook);
-    notebook.updateConfig(await this.loadNotebookConfig(uri));
+    await this.applyConfig(notebook, uri);
     return notebook;
   }
 
@@ -169,11 +175,46 @@ class NotebooksManager {
     createWorkspaceConfigDirectoryIfNotExists: boolean = false,
   ) {
     const notebook = await this.getNotebook(uri);
-    const config = await this.loadNotebookConfig(
-      uri,
-      createWorkspaceConfigDirectoryIfNotExists,
+    notebook.updateConfig(
+      await this.loadNotebookConfig(
+        uri,
+        createWorkspaceConfigDirectoryIfNotExists,
+      ),
     );
-    notebook.updateConfig(config);
+  }
+
+  /** Whether VS Code reports another trust than the notebooks were last told of. */
+  public trustChanged(): boolean {
+    return vscode.workspace.isTrusted !== this.trustAsLastSeen;
+  }
+
+  /**
+   * VS Code takes trust back from a workspace without reloading the window
+   * and without an event of its own (checked in 1.149; only the grant has
+   * one). Nothing of the workspace may then stay in a notebook that is open:
+   * they are all opened again, as notebooks of a workspace that is not
+   * trusted. Asked at every use of a notebook and whenever the active editor
+   * changes. Returns whether trust had been taken back.
+   *
+   * The grant needs nothing here: its event loads the configuration of every
+   * notebook again (`updateAllNotebooksConfig`).
+   */
+  private syncTrust(): boolean {
+    if (!this.trustChanged()) {
+      return false;
+    }
+    this.trustAsLastSeen = vscode.workspace.isTrusted;
+    if (vscode.workspace.isTrusted) {
+      return false;
+    }
+    this.notebooks = [];
+    return true;
+  }
+
+  /** Tell the host-only flags of crossnote to a notebook and load its configuration. */
+  private async applyConfig(notebook: Notebook, uri: vscode.Uri) {
+    this.applyHostFlags(notebook);
+    notebook.updateConfig(await this.loadNotebookConfig(uri));
   }
 
   private async loadNotebookConfig(
@@ -339,13 +380,15 @@ class NotebooksManager {
       });
     }
 
+    // A notebook of a workspace whose trust was taken back is not updated
+    // here: it is opened again.
+    this.syncTrust();
+
     // Update all notebooks config
     await Promise.all(
-      this.notebooks.map(async (notebook) => {
-        this.applyHostFlags(notebook);
-        const config = await this.loadNotebookConfig(notebook.notebookPath);
-        notebook.updateConfig(config);
-      }),
+      this.notebooks.map((notebook) =>
+        this.applyConfig(notebook, notebook.notebookPath),
+      ),
     );
 
     // Refresh all previews

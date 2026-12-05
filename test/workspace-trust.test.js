@@ -234,6 +234,52 @@ suite('a workspace that is not trusted', function () {
     assert.strictEqual(notebook.config.enableScriptExecution, true);
   });
 
+  test('when trust is taken back, the notebook is opened again', async function () {
+    // VS Code reloads nothing then: nothing of the workspace may stay in
+    // the notebook that is open.
+    const manager = new bundle.NotebooksManager(makeExtensionContext());
+    const trustedNotebook = await manager.getNotebook(
+      bundle.Uri.file('/ws/a.md'),
+    );
+    assert.strictEqual(trustedNotebook.config.enableExtendedTableSyntax, true);
+
+    setWorkspaceTrusted(false);
+    assert.strictEqual(manager.trustChanged(), true);
+    const notebook = await manager.getNotebook(bundle.Uri.file('/ws/a.md'));
+
+    assert.strictEqual(recorder.notebookInits.length, 2);
+    assert.strictEqual(recorder.notebookInits[1].trusted, false);
+    assert.notStrictEqual(notebook, trustedNotebook);
+    assert.strictEqual(notebook.trusted, false);
+    assert.strictEqual(notebook.config.enableExtendedTableSyntax, false);
+    assert.strictEqual(manager.trustChanged(), false);
+  });
+
+  test('when trust is taken back, the change of editor that follows is enough', async function () {
+    // There is no event for it: the editor the user comes back to is where
+    // the extension sees it, without a notebook being used.
+    const manager = bundle.PreviewProvider.notebooksManager;
+    setWorkspaceTrusted(true);
+    const trustedNotebook = await manager.getNotebook(
+      bundle.Uri.file('/ws/a.md'),
+    );
+    setWorkspaceTrusted(false);
+    assert.strictEqual(manager.trustChanged(), true);
+
+    // Every listener of the event runs, as in VS Code; other suites may
+    // have registered theirs in the same recorder.
+    recorder.activeEditorHandlers.forEach((handler) => handler());
+    await settle();
+
+    assert.strictEqual(manager.trustChanged(), false);
+    const notebook = await manager.getNotebook(bundle.Uri.file('/ws/a.md'));
+    assert.notStrictEqual(notebook, trustedNotebook);
+    assert.strictEqual(
+      recorder.notebookInits[recorder.notebookInits.length - 1].trusted,
+      false,
+    );
+  });
+
   test('tells the notebooks that are open when trust is granted', async function () {
     setWorkspaceTrusted(false);
     userSettings({ enableScriptExecution: true });
