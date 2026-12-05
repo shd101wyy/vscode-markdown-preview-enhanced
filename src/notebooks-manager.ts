@@ -189,12 +189,16 @@ class NotebooksManager {
   }
 
   /**
-   * VS Code takes trust back from a workspace without reloading the window
-   * and without an event of its own (checked in 1.149; only the grant has
-   * one). Nothing of the workspace may then stay in a notebook that is open:
-   * they are all opened again, as notebooks of a workspace that is not
-   * trusted. Asked at every use of a notebook and whenever the active editor
-   * changes. Returns whether trust had been taken back.
+   * Nothing of the workspace may stay in a notebook that is open once VS
+   * Code takes trust back from it: the notebooks are all opened again, as
+   * notebooks of a workspace that is not trusted. Asked at every use of a
+   * notebook and whenever the active editor changes. Returns whether trust
+   * had been taken back.
+   *
+   * Only the grant has an event, and neither change reloads the window
+   * (checked in 1.149). VS Code stops and starts the extension hosts when
+   * trust is taken back, which runs this extension again from the start:
+   * this is for a host that keeps them running.
    *
    * The grant needs nothing here: its event loads the configuration of every
    * notebook again (`updateAllNotebooksConfig`).

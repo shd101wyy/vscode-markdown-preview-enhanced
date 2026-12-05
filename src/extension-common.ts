@@ -1458,8 +1458,10 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
 
   context.subscriptions.push(
     vscode.window.onDidChangeActiveTextEditor(() => {
-      // VS Code takes trust back without reloading the window and without an
-      // event of its own; the editor the user comes back to is where it shows.
+      // Only the grant has an event of VS Code's own. It takes trust back
+      // without reloading the window: VS Code 1.149 stops and starts the
+      // extension hosts then, which runs this file again. A host that keeps
+      // them running is covered here, where the user is back in the editor.
       if (notebooksManager.trustChanged()) {
         notebooksManager.updateAllNotebooksConfig();
       }
