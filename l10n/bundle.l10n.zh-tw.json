@@ -65,5 +65,7 @@
   "Side Panel preview is locked to the current file.": "側邊面板預覽已鎖定到目前檔案。",
   "Side Panel preview is unlocked and will follow the active editor.": "側邊面板預覽已解鎖，將跟隨作用中的編輯器。",
   "No Markdown preview open": "尚未開啟 Markdown 預覽",
-  "Open a Markdown document or run \"Open Preview in Side Panel\" to view it here.": "開啟 Markdown 文件或執行「在側邊面板中開啟預覽」即可在此檢視。"
+  "Open a Markdown document or run \"Open Preview in Side Panel\" to view it here.": "開啟 Markdown 文件或執行「在側邊面板中開啟預覽」即可在此檢視。",
+  "Markdown Preview Enhanced: the setting \"markdown-preview-enhanced.additionalLinkSchemes\" was refused ({list}), so no additional link scheme is approved. It takes scheme names without the colon, such as \"zotero\"; \"javascript\", \"file\" and the other reserved schemes cannot be approved.": "Markdown Preview Enhanced：設定「markdown-preview-enhanced.additionalLinkSchemes」被拒絕（{list}），因此沒有核准任何額外的連結方案。它只接受不含冒號的方案名稱，例如 \"zotero\"；\"javascript\"、\"file\" 等保留方案無法被核准。",
+  "Markdown Preview Enhanced: no application opened the link {href}. Is an application registered for the scheme \"{scheme}\"?": "Markdown Preview Enhanced：沒有應用程式開啟連結 {href}。是否有應用程式註冊了方案「{scheme}」？"
 }

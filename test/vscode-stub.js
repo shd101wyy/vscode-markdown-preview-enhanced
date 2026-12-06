@@ -14,6 +14,9 @@ const recorder = {
   clipboard: { text: null },
   warnings: [],
   errors: [],
+  notebookInits: [],
+  openedExternal: [],
+  openedFiles: [],
   activeEditorHandlers: [],
   tabChangeHandlers: [],
   closeDocumentHandlers: [],
@@ -27,6 +30,9 @@ const recorder = {
     this.clipboard = { text: null };
     this.warnings = [];
     this.errors = [];
+    this.notebookInits = [];
+    this.openedExternal = [];
+    this.openedFiles = [];
     this.activeEditorHandlers = [];
     this.tabChangeHandlers = [];
     this.closeDocumentHandlers = [];
@@ -306,7 +312,14 @@ const VSCODE_STUB_SOURCE = `
         },
         readText: async () => '',
       },
-      openExternal: async () => true,
+      // The URIs the extension hands to the system, and what the answer was:
+      // an application took the URI, unless a test says otherwise.
+      openExternal: async (uri) => {
+        recorder.openedExternal.push(uri);
+        return globalThis.__vscodeStubOpenExternal
+          ? globalThis.__vscodeStubOpenExternal(uri)
+          : true;
+      },
       uriScheme: 'vscode',
       appName: 'VS Code',
     },
@@ -346,26 +359,35 @@ const VSCODE_STUB_SOURCE = `
 const CROSSNOTE_STUB_SOURCE = `
   module.exports = {
     Notebook: {
-      init: async ({ notebookPath, fs }) => ({
-        notebookPath,
-        notes: {},
-        config: {},
-        fs: { ...fs, exists: async () => false },
-        updateConfig: () => {},
-        refreshNotesIfNotLoaded: async () => {
-          globalThis.__vscodeStubNotebookRefreshes.push('ifNotLoaded');
-          return {};
-        },
-        refreshNotesIncremental: async () => {
-          globalThis.__vscodeStubNotebookRefreshes.push('incremental');
-          return {};
-        },
-        getNoteBacklinks: async () => [],
-        getNotesReferringToTag: async () => ({}),
-        getAllTags: async () => [],
-        getNoteMarkdownEngine: () => globalThis.__crossnoteStubEngine(),
-        clearAllNoteMarkdownEngineCaches: () => {},
-      }),
+      // The arguments of every init are recorded, and a test can answer an
+      // init itself through \`__crossnoteStubNotebookInit\`, which is given
+      // the default one as its second argument.
+      init: async (args) => {
+        globalThis.__vscodeStubRecorder.notebookInits.push(args);
+        const init = ({ notebookPath, fs }) => ({
+          notebookPath,
+          notes: {},
+          config: {},
+          fs: { ...fs, exists: async () => false },
+          updateConfig: () => {},
+          refreshNotesIfNotLoaded: async () => {
+            globalThis.__vscodeStubNotebookRefreshes.push('ifNotLoaded');
+            return {};
+          },
+          refreshNotesIncremental: async () => {
+            globalThis.__vscodeStubNotebookRefreshes.push('incremental');
+            return {};
+          },
+          getNoteBacklinks: async () => [],
+          getNotesReferringToTag: async () => ({}),
+          getAllTags: async () => [],
+          getNoteMarkdownEngine: () => globalThis.__crossnoteStubEngine(),
+          clearAllNoteMarkdownEngineCaches: () => {},
+        });
+        return globalThis.__crossnoteStubNotebookInit
+          ? globalThis.__crossnoteStubNotebookInit(args, init)
+          : init(args);
+      },
     },
     PreviewMode: {
       SinglePreview: 'Single Preview',
@@ -380,6 +402,9 @@ const CROSSNOTE_STUB_SOURCE = `
       uploadImage: async () => globalThis.__vscodeStubUploadedImageUrl ?? '',
       escapeString: (value) => value,
       unescapeString: (value) => value,
+      openFile: (...args) => {
+        globalThis.__vscodeStubRecorder.openedFiles.push(args);
+      },
     },
     ImageUploader: {},
     getDefaultNotebookConfig: () => ({}),
@@ -439,6 +464,8 @@ function defaultMarkdownEngine() {
   };
 }
 globalThis.__crossnoteStubEngine = defaultMarkdownEngine;
+globalThis.__crossnoteStubNotebookInit = undefined;
+globalThis.__vscodeStubOpenExternal = undefined;
 globalThis.__vscodeStubUploadedImageUrl = undefined;
 
 module.exports = {
@@ -455,6 +482,20 @@ module.exports = {
   },
   setMarkdownEngine(fn = defaultMarkdownEngine) {
     globalThis.__crossnoteStubEngine = fn;
+  },
+  /**
+   * Answer `Notebook.init` in a test: `fn(args, init)` gets the arguments
+   * of the init and the default answer.
+   */
+  setNotebookInit(fn) {
+    globalThis.__crossnoteStubNotebookInit = fn;
+  },
+  /**
+   * Answer `vscode.env.openExternal` in a test: `fn(uri)` gives what an
+   * application took the URI (true unless a test says otherwise).
+   */
+  setOpenExternal(fn) {
+    globalThis.__vscodeStubOpenExternal = fn;
   },
   setConfiguration(config) {
     globalThis.__vscodeStubConfiguration = config;

@@ -65,5 +65,7 @@
   "Side Panel preview is locked to the current file.": "측면 패널 미리보기가 현재 파일로 고정되었습니다.",
   "Side Panel preview is unlocked and will follow the active editor.": "측면 패널 미리보기 고정이 해제되어 활성 편집기를 따라갑니다.",
   "No Markdown preview open": "열려 있는 Markdown 미리보기가 없습니다",
-  "Open a Markdown document or run \"Open Preview in Side Panel\" to view it here.": "여기에서 보려면 Markdown 문서를 열거나 \"측면 패널에서 미리보기 열기\"를 실행하세요."
+  "Open a Markdown document or run \"Open Preview in Side Panel\" to view it here.": "여기에서 보려면 Markdown 문서를 열거나 \"측면 패널에서 미리보기 열기\"를 실행하세요.",
+  "Markdown Preview Enhanced: the setting \"markdown-preview-enhanced.additionalLinkSchemes\" was refused ({list}), so no additional link scheme is approved. It takes scheme names without the colon, such as \"zotero\"; \"javascript\", \"file\" and the other reserved schemes cannot be approved.": "Markdown Preview Enhanced: 설정 \"markdown-preview-enhanced.additionalLinkSchemes\"이(가) 거부되었습니다({list}). 따라서 추가 링크 스키마는 허용되지 않습니다. 콜론 없이 스키마 이름(예: \"zotero\")을 지정해야 하며, \"javascript\", \"file\" 등 예약된 스키마는 허용할 수 없습니다.",
+  "Markdown Preview Enhanced: no application opened the link {href}. Is an application registered for the scheme \"{scheme}\"?": "Markdown Preview Enhanced: 링크 {href}을(를) 연 애플리케이션이 없습니다. 스키마 \"{scheme}\"에 등록된 애플리케이션이 있습니까?"
 }

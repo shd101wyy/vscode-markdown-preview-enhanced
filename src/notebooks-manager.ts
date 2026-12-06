@@ -16,6 +16,7 @@ import {
   computeEditorAssociations,
 } from './editor-associations';
 import FileWatcher from './file-watcher';
+import { additionalLinkSchemes } from './link-schemes';
 import { getAllPreviewProviders } from './preview-provider';
 import {
   getUserScopeGlobalConfigPath,
@@ -42,6 +43,13 @@ class NotebooksManager {
    * `getNotebook` call.
    */
   private refusedRootWarnedPaths: Set<string> = new Set();
+
+  /**
+   * The lists of link schemes crossnote refused that were already reported
+   * to the user (see `warnOfRefusedLinkSchemes`), so the warning shows once
+   * per list per session instead of once per notebook.
+   */
+  private refusedLinkSchemesWarned: Set<string> = new Set();
 
   constructor(private context: vscode.ExtensionContext) {
     this.fileWatcher = new FileWatcher(this.context, this);
@@ -71,14 +79,14 @@ class NotebooksManager {
 
     let notebook: Notebook;
     try {
-      notebook = await Notebook.init({
-        notebookPath: notebookPathStr,
-        fs: wrapVSCodeFSAsApi(
-          workspaceFolderUri.scheme,
-          workspaceFolderUri.authority,
+      notebook = await this.initNotebook(
+        notebookPathStr,
+        workspaceFolderUri,
+        additionalLinkSchemes(
+          getMPEConfig<unknown>('additionalLinkSchemes'),
+          vscode.env.uriScheme,
         ),
-        config: {},
-      });
+      );
     } catch (error) {
       this.failedNotebookPaths.add(notebookPathStr);
       throw error;
@@ -87,6 +95,71 @@ class NotebooksManager {
     this.applyPreviewScripts(notebook);
     notebook.updateConfig(await this.loadNotebookConfig(uri));
     return notebook;
+  }
+
+  /**
+   * Make the notebook of a folder, keeping links of the schemes other
+   * applications are reached by (`zotero://…`). The list is fixed as the
+   * notebook is made, so the setting takes effect in previews opened after a
+   * reload.
+   *
+   * crossnote refuses a name that is not a scheme or is reserved — the whole
+   * list, with a `TypeError` — and then no scheme is approved rather than no
+   * preview at all, and the user is told.
+   */
+  private async initNotebook(
+    notebookPath: string,
+    workspaceFolderUri: vscode.Uri,
+    linkSchemes: string[],
+  ): Promise<Notebook> {
+    const initArgs = {
+      notebookPath,
+      fs: wrapVSCodeFSAsApi(
+        workspaceFolderUri.scheme,
+        workspaceFolderUri.authority,
+      ),
+      config: {},
+    };
+    if (!linkSchemes.length) {
+      return Notebook.init(initArgs);
+    }
+    try {
+      return await Notebook.init({
+        ...initArgs,
+        securityPolicy: { additionalLinkSchemes: linkSchemes },
+      });
+    } catch (error) {
+      if (!(error instanceof TypeError)) {
+        throw error;
+      }
+      this.warnOfRefusedLinkSchemes(linkSchemes, error);
+      return Notebook.init(initArgs);
+    }
+  }
+
+  /**
+   * Tell the user, once per list per session, that crossnote refused the
+   * link schemes of the setting: the notebook is made with no scheme
+   * approved, and a link that is not kept would otherwise be a mystery.
+   */
+  private warnOfRefusedLinkSchemes(
+    linkSchemes: string[],
+    error: unknown,
+  ): void {
+    const list = JSON.stringify(linkSchemes);
+    console.warn(
+      `[MPE] crossnote refused additionalLinkSchemes ${list}: ${String(error)}`,
+    );
+    if (this.refusedLinkSchemesWarned.has(list)) {
+      return;
+    }
+    this.refusedLinkSchemesWarned.add(list);
+    void vscode.window.showWarningMessage(
+      vscode.l10n.t(
+        'Markdown Preview Enhanced: the setting "markdown-preview-enhanced.additionalLinkSchemes" was refused ({list}), so no additional link scheme is approved. It takes scheme names without the colon, such as "zotero"; "javascript", "file" and the other reserved schemes cannot be approved.',
+        { list },
+      ),
+    );
   }
 
   /**
