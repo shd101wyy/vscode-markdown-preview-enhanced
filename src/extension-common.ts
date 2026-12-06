@@ -1029,7 +1029,17 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
     if (hrefScheme && hrefScheme !== scheme.toLowerCase()) {
       const approved = await approvedLinkSchemes(uri);
       if (approved.includes(hrefScheme)) {
-        void vscode.env.openExternal(vscode.Uri.parse(href));
+        // `openExternal` answers whether an application took the URI; when
+        // none did, the click would look ignored.
+        const opened = await vscode.env.openExternal(vscode.Uri.parse(href));
+        if (!opened) {
+          void vscode.window.showWarningMessage(
+            vscode.l10n.t(
+              'Markdown Preview Enhanced: no application opened the link {href}. Is an application registered for the scheme "{scheme}"?',
+              { href, scheme: hrefScheme },
+            ),
+          );
+        }
         return;
       }
     }

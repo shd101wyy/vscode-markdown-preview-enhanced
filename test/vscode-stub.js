@@ -15,6 +15,8 @@ const recorder = {
   warnings: [],
   errors: [],
   notebookInits: [],
+  openedExternal: [],
+  openedFiles: [],
   activeEditorHandlers: [],
   tabChangeHandlers: [],
   closeDocumentHandlers: [],
@@ -29,6 +31,8 @@ const recorder = {
     this.warnings = [];
     this.errors = [];
     this.notebookInits = [];
+    this.openedExternal = [];
+    this.openedFiles = [];
     this.activeEditorHandlers = [];
     this.tabChangeHandlers = [];
     this.closeDocumentHandlers = [];
@@ -308,7 +312,14 @@ const VSCODE_STUB_SOURCE = `
         },
         readText: async () => '',
       },
-      openExternal: async () => true,
+      // The URIs the extension hands to the system, and what the answer was:
+      // an application took the URI, unless a test says otherwise.
+      openExternal: async (uri) => {
+        recorder.openedExternal.push(uri);
+        return globalThis.__vscodeStubOpenExternal
+          ? globalThis.__vscodeStubOpenExternal(uri)
+          : true;
+      },
       uriScheme: 'vscode',
       appName: 'VS Code',
     },
@@ -391,6 +402,9 @@ const CROSSNOTE_STUB_SOURCE = `
       uploadImage: async () => globalThis.__vscodeStubUploadedImageUrl ?? '',
       escapeString: (value) => value,
       unescapeString: (value) => value,
+      openFile: (...args) => {
+        globalThis.__vscodeStubRecorder.openedFiles.push(args);
+      },
     },
     ImageUploader: {},
     getDefaultNotebookConfig: () => ({}),
@@ -451,6 +465,7 @@ function defaultMarkdownEngine() {
 }
 globalThis.__crossnoteStubEngine = defaultMarkdownEngine;
 globalThis.__crossnoteStubNotebookInit = undefined;
+globalThis.__vscodeStubOpenExternal = undefined;
 globalThis.__vscodeStubUploadedImageUrl = undefined;
 
 module.exports = {
@@ -474,6 +489,13 @@ module.exports = {
    */
   setNotebookInit(fn) {
     globalThis.__crossnoteStubNotebookInit = fn;
+  },
+  /**
+   * Answer `vscode.env.openExternal` in a test: `fn(uri)` gives what an
+   * application took the URI (true unless a test says otherwise).
+   */
+  setOpenExternal(fn) {
+    globalThis.__vscodeStubOpenExternal = fn;
   },
   setConfiguration(config) {
     globalThis.__vscodeStubConfiguration = config;

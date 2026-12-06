@@ -8,7 +8,8 @@
  * suite reads crossnote itself: what the notebooks manager catches when a
  * scheme is refused is a TypeError, and this pins that it is one.  The last
  * suite runs the notebooks manager on the stubs of test/vscode-stub.js: what
- * it hands crossnote, and what it does when the list is refused.
+ * it hands crossnote, and what it does when the list is refused. The last one
+ * runs the command a click on a link posts.
  */
 
 const assert = require('assert');
@@ -20,6 +21,7 @@ const {
   recorder,
   setConfiguration,
   setNotebookInit,
+  setOpenExternal,
   setWorkspaceFolderResolver,
   setWorkspaceFolders,
   stubPlugin,
@@ -52,6 +54,7 @@ suite('link schemes', function () {
       stdin: {
         contents: [
           "export { default as NotebooksManager } from './src/notebooks-manager';",
+          "export { initExtensionCommon } from './src/extension-common';",
           "export { Uri } from 'vscode';",
         ].join('\n'),
         resolveDir: path.join(__dirname, '..'),
@@ -146,54 +149,63 @@ suite('link schemes', function () {
     });
   });
 
+  // Shared by the suites below. The stubs are globals that every test file
+  // of the run shares: what a test sets is cleared after it — a hook left
+  // set is what the file that runs next is answered with.
+  const folderOf = (dir) => ({
+    uri: managerBundle.Uri.file(dir),
+    index: 0,
+    name: path.basename(dir),
+  });
+  let consoleWarn;
+  let logged;
+  const resetStubs = () => {
+    recorder.warnings = [];
+    recorder.notebookInits = [];
+    recorder.openedExternal = [];
+    recorder.openedFiles = [];
+    setConfiguration({});
+    setNotebookInit(undefined);
+    setOpenExternal(undefined);
+    setWorkspaceFolders([]);
+    setWorkspaceFolderResolver(() => undefined);
+  };
+
+  setup(() => {
+    resetStubs();
+    logged = [];
+    consoleWarn = console.warn;
+    console.warn = (...args) => logged.push(args.join(' '));
+  });
+
+  teardown(() => {
+    console.warn = consoleWarn;
+    resetStubs();
+  });
+
+  /** A manager whose notebooks are rooted at the folders `dirs`. */
+  const managerOf = (...dirs) => {
+    const folders = dirs.map(folderOf);
+    setWorkspaceFolders(folders);
+    setWorkspaceFolderResolver((uri) =>
+      folders.find((folder) => uri.fsPath.startsWith(folder.uri.fsPath)),
+    );
+    return new managerBundle.NotebooksManager({
+      subscriptions: [],
+      extensionPath: '/ext',
+      globalStorageUri: { fsPath: '/ext/storage' },
+    });
+  };
+
+  /** A notebook as crossnote makes it: with the policy it was given. */
+  const notebookWithPolicy = async (args, init) => ({
+    ...(await init(args)),
+    ...(args.securityPolicy ? { securityPolicy: args.securityPolicy } : {}),
+  });
+
   suite('notebooks manager', () => {
     const REFUSED =
       'Markdown Preview Enhanced: the setting "markdown-preview-enhanced.additionalLinkSchemes" was refused ({list}), so no additional link scheme is approved. It takes scheme names without the colon, such as "zotero"; "javascript", "file" and the other reserved schemes cannot be approved.';
-    const folderOf = (dir) => ({
-      uri: managerBundle.Uri.file(dir),
-      index: 0,
-      name: path.basename(dir),
-    });
-    let consoleWarn;
-    let logged;
-
-    // The stubs are globals that every test file of the run shares: what
-    // this suite sets is cleared after each test, the hook of the init
-    // included, or the files that run next answer their notebooks with it.
-    const resetStubs = () => {
-      recorder.warnings = [];
-      recorder.notebookInits = [];
-      setConfiguration({});
-      setNotebookInit(undefined);
-      setWorkspaceFolders([]);
-      setWorkspaceFolderResolver(() => undefined);
-    };
-
-    setup(() => {
-      resetStubs();
-      logged = [];
-      consoleWarn = console.warn;
-      console.warn = (...args) => logged.push(args.join(' '));
-    });
-
-    teardown(() => {
-      console.warn = consoleWarn;
-      resetStubs();
-    });
-
-    /** A manager whose notebooks are rooted at the folders `dirs`. */
-    const managerOf = (...dirs) => {
-      const folders = dirs.map(folderOf);
-      setWorkspaceFolders(folders);
-      setWorkspaceFolderResolver((uri) =>
-        folders.find((folder) => uri.fsPath.startsWith(folder.uri.fsPath)),
-      );
-      return new managerBundle.NotebooksManager({
-        subscriptions: [],
-        extensionPath: '/ext',
-        globalStorageUri: { fsPath: '/ext/storage' },
-      });
-    };
 
     test('hands crossnote the setting as a policy, and no policy when there is none', async () => {
       const manager = managerOf('/ws');
@@ -270,6 +282,100 @@ suite('link schemes', function () {
       assert.strictEqual(recorder.notebookInits.length, 1);
       assert.deepStrictEqual(recorder.warnings, []);
       assert.deepStrictEqual(logged, []);
+    });
+  });
+
+  suite('a click on a link', () => {
+    /** Run the command a click posts, with what the webview posts. */
+    const click = (href, { scheme = 'file', uri = 'file:///ws/a.md' } = {}) =>
+      recorder.commands.get('_crossnote.clickTagA')({
+        uri,
+        href: encodeURIComponent(href),
+        scheme,
+      });
+    const opened = () => recorder.openedExternal.map((uri) => uri.toString());
+
+    setup(async () => {
+      setConfiguration({ additionalLinkSchemes: ['zotero'] });
+      setNotebookInit(notebookWithPolicy);
+      managerOf('/ws');
+      // The command is registered by the activation of the extension.
+      await managerBundle.initExtensionCommon({
+        subscriptions: [],
+        extensionUri: managerBundle.Uri.file('/ext'),
+        extensionPath: '/ext',
+        extensionMode: 1,
+        globalState: {
+          get: (_key, defaultValue) => defaultValue,
+          update: async () => {},
+        },
+        workspaceState: {
+          get: (_key, defaultValue) => defaultValue,
+          update: async () => {},
+        },
+      });
+    });
+
+    teardown(() => {
+      recorder.createdPanels.forEach((panel) => panel.dispose());
+    });
+
+    test('a link whose scheme is approved is handed to the application registered for it', async () => {
+      await click('zotero://select/items/ABC');
+
+      assert.deepStrictEqual(opened(), ['zotero://select/items/ABC']);
+      assert.deepStrictEqual(recorder.openedFiles, []);
+      assert.deepStrictEqual(recorder.warnings, []);
+    });
+
+    test('the scheme is read whatever its case, and the URI goes as it is written', async () => {
+      await click('ZOTERO://select/items/ABC');
+
+      // Approved as `zotero`, handed over as it is written.
+      assert.strictEqual(recorder.openedExternal.length, 1);
+      assert.strictEqual(recorder.openedExternal[0].scheme, 'ZOTERO');
+      assert.strictEqual(recorder.openedExternal[0].authority, 'select');
+      assert.strictEqual(recorder.openedExternal[0].path, '/items/ABC');
+    });
+
+    test('a link whose scheme is not approved goes the way it went before', async () => {
+      await click('obsidian://open?vault=notes');
+
+      assert.deepStrictEqual(opened(), []);
+      assert.deepStrictEqual(recorder.openedFiles, [
+        ['obsidian://open?vault=notes'],
+      ]);
+    });
+
+    test('without the setting no scheme is approved, whatever the message says of its link', async () => {
+      setConfiguration({});
+      await click('zotero://select/items/ABC');
+
+      assert.deepStrictEqual(opened(), []);
+      assert.deepStrictEqual(recorder.openedFiles, [
+        ['zotero://select/items/ABC'],
+      ]);
+    });
+
+    test('an address whose scheme is not at its start is no approved link', async () => {
+      // Encoded twice, so that one decoding leaves it encoded; with something
+      // before the scheme; a relative path that contains one.
+      await click(encodeURIComponent('zotero://select/items/ABC'));
+      await click(' zotero://select/items/ABC');
+      await click('notes/zotero://select');
+
+      assert.deepStrictEqual(opened(), []);
+      assert.strictEqual(recorder.openedFiles.length, 3);
+    });
+
+    test('when no application takes the URI, the user is told', async () => {
+      setOpenExternal(async () => false);
+      await click('zotero://select/items/ABC');
+
+      assert.deepStrictEqual(opened(), ['zotero://select/items/ABC']);
+      assert.deepStrictEqual(recorder.warnings, [
+        'Markdown Preview Enhanced: no application opened the link zotero://select/items/ABC. Is an application registered for the scheme "zotero"?',
+      ]);
     });
   });
 });
