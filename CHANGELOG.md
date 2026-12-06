@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **cross-spawn updated from 7.0.6 to 7.1.2** — the copy the extension bundles is resolved by this repository's own lockfile, so it takes the update crossnote made in [crossnote#677](https://github.com/shd101wyy/crossnote/pull/677): on Windows the `npx` of the mermaid-cli and wavedrom-cli exports, a batch file there, is run by the file cross-spawn found with every argument quoted, and an argument with a line break is refused instead of reaching `cmd.exe`. That closes three advisories of the old version: two ways for an argument of a batch file to start a second command in `cmd.exe` ([GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m), [GHSA-w3gc-668g-rf8f](https://github.com/advisories/GHSA-w3gc-668g-rf8f)), and one for backslashes before a double quote to cut an argument in two ([GHSA-m6qr-m48x-3xhh](https://github.com/advisories/GHSA-m6qr-m48x-3xhh)) ([#2510](https://github.com/shd101wyy/vscode-markdown-preview-enhanced/pull/2510) by @shd101wyy).
+
 ## [0.8.42] - 2026-12-04
 
 ### Features
