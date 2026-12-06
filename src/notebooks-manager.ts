@@ -44,6 +44,13 @@ class NotebooksManager {
    */
   private refusedRootWarnedPaths: Set<string> = new Set();
 
+  /**
+   * The lists of link schemes crossnote refused that were already reported
+   * to the user (see `warnOfRefusedLinkSchemes`), so the warning shows once
+   * per list per session instead of once per notebook.
+   */
+  private refusedLinkSchemesWarned: Set<string> = new Set();
+
   constructor(private context: vscode.ExtensionContext) {
     this.fileWatcher = new FileWatcher(this.context, this);
   }
@@ -98,7 +105,7 @@ class NotebooksManager {
    *
    * crossnote refuses a name that is not a scheme or is reserved — the whole
    * list, with a `TypeError` — and then no scheme is approved rather than no
-   * preview at all.
+   * preview at all, and the user is told.
    */
   private async initNotebook(
     notebookPath: string,
@@ -125,11 +132,34 @@ class NotebooksManager {
       if (!(error instanceof TypeError)) {
         throw error;
       }
-      console.warn(
-        `[MPE] No link scheme is approved: crossnote refused markdown-preview-enhanced.additionalLinkSchemes ${JSON.stringify(linkSchemes)} (${String(error)}). It takes scheme names without the colon, such as "zotero".`,
-      );
+      this.warnOfRefusedLinkSchemes(linkSchemes, error);
       return Notebook.init(initArgs);
     }
+  }
+
+  /**
+   * Tell the user, once per list per session, that crossnote refused the
+   * link schemes of the setting: the notebook is made with no scheme
+   * approved, and a link that is not kept would otherwise be a mystery.
+   */
+  private warnOfRefusedLinkSchemes(
+    linkSchemes: string[],
+    error: unknown,
+  ): void {
+    const list = JSON.stringify(linkSchemes);
+    console.warn(
+      `[MPE] crossnote refused additionalLinkSchemes ${list}: ${String(error)}`,
+    );
+    if (this.refusedLinkSchemesWarned.has(list)) {
+      return;
+    }
+    this.refusedLinkSchemesWarned.add(list);
+    void vscode.window.showWarningMessage(
+      vscode.l10n.t(
+        'Markdown Preview Enhanced: the setting "markdown-preview-enhanced.additionalLinkSchemes" was refused ({list}), so no additional link scheme is approved. It takes scheme names without the colon, such as "zotero"; "javascript", "file" and the other reserved schemes cannot be approved.',
+        { list },
+      ),
+    );
   }
 
   /**

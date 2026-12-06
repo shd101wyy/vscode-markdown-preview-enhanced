@@ -65,5 +65,6 @@
   "Side Panel preview is locked to the current file.": "サイドパネルプレビューは現在のファイルにロックされています。",
   "Side Panel preview is unlocked and will follow the active editor.": "サイドパネルプレビューのロックが解除され、アクティブなエディターに追従します。",
   "No Markdown preview open": "開いている Markdown プレビューはありません",
-  "Open a Markdown document or run \"Open Preview in Side Panel\" to view it here.": "ここに表示するには Markdown ドキュメントを開くか「サイドパネルでプレビューを開く」を実行してください。"
+  "Open a Markdown document or run \"Open Preview in Side Panel\" to view it here.": "ここに表示するには Markdown ドキュメントを開くか「サイドパネルでプレビューを開く」を実行してください。",
+  "Markdown Preview Enhanced: the setting \"markdown-preview-enhanced.additionalLinkSchemes\" was refused ({list}), so no additional link scheme is approved. It takes scheme names without the colon, such as \"zotero\"; \"javascript\", \"file\" and the other reserved schemes cannot be approved.": "Markdown Preview Enhanced: 設定 \"markdown-preview-enhanced.additionalLinkSchemes\" が拒否されました（{list}）。そのため、追加のリンクスキームは何も許可されていません。コロンを含まないスキーマ名（例: \"zotero\"）を指定してください。\"javascript\"、\"file\" などの予約済みのスキーマは許可できません。"
 }

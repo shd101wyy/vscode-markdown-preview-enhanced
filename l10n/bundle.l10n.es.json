@@ -65,5 +65,6 @@
   "Side Panel preview is locked to the current file.": "La vista previa del panel lateral está bloqueada en el archivo actual.",
   "Side Panel preview is unlocked and will follow the active editor.": "La vista previa del panel lateral está desbloqueada y seguirá al editor activo.",
   "No Markdown preview open": "No hay ninguna vista previa de Markdown abierta",
-  "Open a Markdown document or run \"Open Preview in Side Panel\" to view it here.": "Abre un documento Markdown o ejecuta \"Abrir vista previa en el panel lateral\" para verlo aquí."
+  "Open a Markdown document or run \"Open Preview in Side Panel\" to view it here.": "Abre un documento Markdown o ejecuta \"Abrir vista previa en el panel lateral\" para verlo aquí.",
+  "Markdown Preview Enhanced: the setting \"markdown-preview-enhanced.additionalLinkSchemes\" was refused ({list}), so no additional link scheme is approved. It takes scheme names without the colon, such as \"zotero\"; \"javascript\", \"file\" and the other reserved schemes cannot be approved.": "Markdown Preview Enhanced: se rechazó la configuración \"markdown-preview-enhanced.additionalLinkSchemes\" ({list}), por lo que no se aprueba ningún esquema de enlace adicional. Toma nombres de esquema sin los dos puntos, como \"zotero\"; \"javascript\", \"file\" y los demás esquemas reservados no se pueden aprobar."
 }
