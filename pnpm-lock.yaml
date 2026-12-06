@@ -24,8 +24,8 @@ importers:
         specifier: ^0.4.0
         version: 0.4.1
       crossnote:
-        specifier: 0.9.46
-        version: 0.9.46
+        specifier: 0.9.47
+        version: 0.9.47
       crypto-js:
         specifier: ^4.2.0
         version: 4.2.0
@@ -1899,8 +1899,8 @@ packages:
     resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
     engines: {node: '>= 8'}
 
-  crossnote@0.9.46:
-    resolution: {integrity: sha512-cHBOUaP7g/JKHX3kF8twqyi7oqsneacXHVcflB1HyPNdAsJTRqgzuf8SJqnZIcqtQlGbKQgOnsAq/HdsIxwtUw==}
+  crossnote@0.9.47:
+    resolution: {integrity: sha512-yB0A+yFG/+greiS7Oglpb0h3YUDCgqVdq0ac8bWJ6mM7cfz+qWD58dAEuQFXh1TzqQ2PiWMic7ZlRJvZp4Ek9A==}
     engines: {node: '>=18.17.0'}
     hasBin: true
 
@@ -7622,7 +7622,7 @@ snapshots:
       shebang-command: 2.0.0
       which: 2.0.2
 
-  crossnote@0.9.46:
+  crossnote@0.9.47:
     dependencies:
       '@headlessui/react': 1.7.19(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@heroicons/react': 2.2.0(react@18.3.1)
