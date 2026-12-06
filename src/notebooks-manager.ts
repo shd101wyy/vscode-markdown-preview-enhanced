@@ -16,6 +16,7 @@ import {
   computeEditorAssociations,
 } from './editor-associations';
 import FileWatcher from './file-watcher';
+import { additionalLinkSchemes } from './link-schemes';
 import { getAllPreviewProviders } from './preview-provider';
 import {
   getUserScopeGlobalConfigPath,
@@ -71,14 +72,14 @@ class NotebooksManager {
 
     let notebook: Notebook;
     try {
-      notebook = await Notebook.init({
-        notebookPath: notebookPathStr,
-        fs: wrapVSCodeFSAsApi(
-          workspaceFolderUri.scheme,
-          workspaceFolderUri.authority,
+      notebook = await this.initNotebook(
+        notebookPathStr,
+        workspaceFolderUri,
+        additionalLinkSchemes(
+          getMPEConfig<unknown>('additionalLinkSchemes'),
+          vscode.env.uriScheme,
         ),
-        config: {},
-      });
+      );
     } catch (error) {
       this.failedNotebookPaths.add(notebookPathStr);
       throw error;
@@ -87,6 +88,48 @@ class NotebooksManager {
     this.applyPreviewScripts(notebook);
     notebook.updateConfig(await this.loadNotebookConfig(uri));
     return notebook;
+  }
+
+  /**
+   * Make the notebook of a folder, keeping links of the schemes other
+   * applications are reached by (`zotero://…`). The list is fixed as the
+   * notebook is made, so the setting takes effect in previews opened after a
+   * reload.
+   *
+   * crossnote refuses a name that is not a scheme or is reserved — the whole
+   * list, with a `TypeError` — and then no scheme is approved rather than no
+   * preview at all.
+   */
+  private async initNotebook(
+    notebookPath: string,
+    workspaceFolderUri: vscode.Uri,
+    linkSchemes: string[],
+  ): Promise<Notebook> {
+    const initArgs = {
+      notebookPath,
+      fs: wrapVSCodeFSAsApi(
+        workspaceFolderUri.scheme,
+        workspaceFolderUri.authority,
+      ),
+      config: {},
+    };
+    if (!linkSchemes.length) {
+      return Notebook.init(initArgs);
+    }
+    try {
+      return await Notebook.init({
+        ...initArgs,
+        securityPolicy: { additionalLinkSchemes: linkSchemes },
+      });
+    } catch (error) {
+      if (!(error instanceof TypeError)) {
+        throw error;
+      }
+      console.warn(
+        `[MPE] No link scheme is approved: crossnote refused markdown-preview-enhanced.additionalLinkSchemes ${JSON.stringify(linkSchemes)} (${String(error)}). It takes scheme names without the colon, such as "zotero".`,
+      );
+      return Notebook.init(initArgs);
+    }
   }
 
   /**

@@ -27,6 +27,7 @@ import {
 } from './editor-screen-position';
 import { findFragmentTargetLine } from './find-fragment-target-line';
 import { pasteImageFile, uploadImageFile } from './image-helper';
+import { linkScheme } from './link-schemes';
 import { parseLineFragment } from './line-fragment';
 import { toggleTaskCheckboxLine } from './task-checkbox';
 import NotebooksManager from './notebooks-manager';
@@ -994,8 +995,23 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
     openConfigFileInWorkspace(currentWorkingDirectory, headHtmlPath);
   }
 
+  /**
+   * The schemes of other applications that links of a file's notebook keep,
+   * as they were fixed when the notebook was made; none if it cannot be had.
+   */
+  async function approvedLinkSchemes(uri: string): Promise<readonly string[]> {
+    try {
+      const notebook = await notebooksManager.getNotebook(
+        vscode.Uri.parse(uri),
+      );
+      return notebook.securityPolicy.additionalLinkSchemes ?? [];
+    } catch {
+      return [];
+    }
+  }
+
   async function clickTagA({
-    uri: _uri,
+    uri,
     href,
     scheme,
   }: {
@@ -1004,6 +1020,19 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
     scheme: string;
   }) {
     href = decodeURIComponent(href);
+    // A link to another application, kept in the page because its scheme is
+    // approved for the notebook: the URI is handed to `openExternal`, which
+    // gives it to the application registered for the scheme. The scheme is
+    // read off the address as it will be opened, and looked up in what the
+    // notebook was made with.
+    const hrefScheme = linkScheme(href);
+    if (hrefScheme && hrefScheme !== scheme.toLowerCase()) {
+      const approved = await approvedLinkSchemes(uri);
+      if (approved.includes(hrefScheme)) {
+        void vscode.env.openExternal(vscode.Uri.parse(href));
+        return;
+      }
+    }
     href = href
       .replace(/^vscode-resource:\/\//, '')
       .replace(/^vscode-webview-resource:\/\/(.+?)\//, '')
