@@ -296,22 +296,29 @@ class NotebooksManager {
    * trust is taken back, which runs this extension again from the start:
    * this is for a host that keeps them running.
    *
-   * The grant needs nothing here: its event loads the configuration of every
-   * notebook again (`updateAllNotebooksConfig`).
+   * The grant needs nothing here for a notebook that is open: its event loads
+   * the configuration of every notebook again (`updateAllNotebooksConfig`).
+   * At either change a notebook whose opening failed is tried again, and a
+   * preview that has no notebook asks for one: what is read of a workspace
+   * depends on whether it is trusted.
    */
   public syncTrust(): boolean {
     if (!this.trustChanged()) {
       return false;
     }
     this.trustAsLastSeen = vscode.workspace.isTrusted;
-    if (vscode.workspace.isTrusted) {
-      return false;
+    const takenBack = !vscode.workspace.isTrusted;
+    this.failedNotebookPaths.clear();
+    if (takenBack) {
+      this.notebooks = [];
+      getAllPreviewProviders().forEach((provider) =>
+        provider.forgetItsNotebook(),
+      );
     }
-    this.notebooks = [];
     getAllPreviewProviders().forEach((provider) =>
       provider.takeTheCurrentNotebook(),
     );
-    return true;
+    return takenBack;
   }
 
   /** Load a notebook's configuration, then tell it the host-only flags of crossnote. */

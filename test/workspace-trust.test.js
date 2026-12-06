@@ -15,7 +15,8 @@
  * - when trust is granted, the notebooks that are open learn of it, and the
  *   directory is applied;
  * - when trust is taken back, the notebooks are opened again, and a preview
- *   takes the notebook that is current.
+ *   takes the notebook that is current;
+ * - a notebook whose opening failed is tried again when trust changes.
  *
  * What VS Code itself does with the settings a repository ships in its
  * `.vscode/settings.json` is `test/restricted-configurations.test.js`.
@@ -31,6 +32,7 @@ const {
   setConfigurationScopes,
   setConfigDirectories,
   setMarkdownEngine,
+  setNotebookInit,
   setWorkspaceFolderResolver,
   setWorkspaceFolders,
   setWorkspaceTrusted,
@@ -324,6 +326,25 @@ suite('a workspace that is not trusted', function () {
     assert.strictEqual(notebook.config.enableExtendedTableSyntax, false);
   });
 
+  test('a notebook whose opening failed is tried again when trust changes', async function () {
+    // Not at every use: an opening that fails would be asked for at every
+    // keystroke. A change of trust is a new attempt.
+    setNotebookInit(async () => {
+      throw new Error('disk asleep');
+    });
+    const manager = new bundle.NotebooksManager(makeExtensionContext());
+    const uri = bundle.Uri.file('/ws/a.md');
+    await assert.rejects(manager.getNotebook(uri), /disk asleep/);
+    setNotebookInit(undefined);
+    await assert.rejects(manager.getNotebook(uri), /previously failed/);
+
+    setWorkspaceTrusted(false);
+    const notebook = await manager.getNotebook(uri);
+
+    assert.strictEqual(recorder.notebookInits.length, 2);
+    assert.strictEqual(notebook.trusted, false);
+  });
+
   // Last in the suite: a preview provider stays once it is made, and is told
   // of every later change of trust.
 
@@ -385,5 +406,43 @@ suite('a workspace that is not trusted', function () {
     provider.cacheCodeChunkResult(uri, 'chunk', 'once it is there again');
     assert.deepStrictEqual(cached[1], ['chunk', 'once it is there again']);
     assert.strictEqual(provider.notebook.trusted, false);
+  });
+
+  test('a preview whose notebook could not be opened again has one once trust changes', async function () {
+    const manager = bundle.PreviewProvider.notebooksManager;
+    const uri = bundle.Uri.file('/ws/a.md');
+    const provider = await bundle.PreviewProvider.getPreviewContentProvider(
+      uri,
+      makeExtensionContext(),
+    );
+    await manager.getNotebook(uri);
+    assert.ok(provider.notebook);
+
+    // The failure is printed too; the output of the suite is not its place.
+    const print = console.error;
+    console.error = () => {};
+    try {
+      setWorkspaceTrusted(false);
+      setNotebookInit(async () => {
+        throw new Error('disk asleep');
+      });
+      await assert.rejects(manager.getNotebook(uri), /disk asleep/);
+      await settle();
+      assert.strictEqual(provider.notebook, null);
+      assert.ok(
+        recorder.errors.some((message) => /disk asleep/.test(message)),
+        'the user is told',
+      );
+
+      setWorkspaceTrusted(true);
+      setNotebookInit(undefined);
+      await manager.getNotebook(uri);
+      await settle();
+    } finally {
+      console.error = print;
+    }
+
+    assert.strictEqual(provider.notebook.trusted, true);
+    assert.strictEqual(provider.notebook, await manager.getNotebook(uri));
   });
 });

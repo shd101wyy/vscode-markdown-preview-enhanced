@@ -350,7 +350,8 @@ export class PreviewProvider {
   /**
    * The notebook of the workspace, which the engine of every note is taken
    * from. `null` from the moment trust is taken back from the workspace until
-   * the notebook is opened again (`takeTheCurrentNotebook`).
+   * the notebook is opened again (`takeTheCurrentNotebook`) — for good, when
+   * that opening fails.
    */
   private notebook: Notebook | null = null;
   private workspaceFolderUri!: vscode.Uri;
@@ -466,11 +467,23 @@ export class PreviewProvider {
    * The notebooks manager calls this when it opens its notebooks again
    * because trust was taken back from the workspace: the notebook this
    * preview kept was opened as the workspace was trusted, so it is not used
-   * anymore. The preview renders nothing until the notebook is there again,
-   * and then every preview is shown again.
+   * anymore. Nothing is rendered until another one is there
+   * (`takeTheCurrentNotebook`).
+   */
+  public forgetItsNotebook(): void {
+    this.notebook = null;
+  }
+
+  /**
+   * Ask for the notebook of the workspace, if this preview has none: the
+   * notebooks manager calls it after trust was taken back, and at a change
+   * of trust after an opening failed. Nothing is rendered until the notebook
+   * is there, and then every preview is shown again.
    */
   public takeTheCurrentNotebook(): void {
-    this.notebook = null;
+    if (this.notebook) {
+      return;
+    }
     void this.getNotebooksManager()
       .getNotebook(this.workspaceFolderUri)
       .then(
