@@ -107,7 +107,7 @@ export class MarkdownPreviewEnhancedConfig implements NotebookConfig {
    * cannot enable it. Unlike the other fields above, this one is never
    * merged into crossnote's `NotebookConfig` (which repository-controlled
    * `.crossnote/config.js` files contribute to) — it is applied to the
-   * `Notebook` object itself by `NotebooksManager.applyPreviewScripts()`.
+   * `Notebook` object itself by `NotebooksManager.applyHostFlags()`.
    */
   public readonly enablePreviewScripts: boolean;
   public readonly enableHTML5Embed: boolean;
@@ -271,9 +271,13 @@ export class MarkdownPreviewEnhancedConfig implements NotebookConfig {
       defaultConfig.pandocArguments;
     this.latexEngine =
       getMPEConfig<string>('latexEngine') ?? defaultConfig.latexEngine;
+    // The commands of the code chunks are written in the notes of the
+    // workspace, so they stay off while the user does not vouch for its
+    // files — whoever turned the setting on.
     this.enableScriptExecution =
-      getMPEConfig<boolean>('enableScriptExecution') ??
-      defaultConfig.enableScriptExecution;
+      vscode.workspace.isTrusted &&
+      (getMPEConfig<boolean>('enableScriptExecution') ??
+        defaultConfig.enableScriptExecution);
     this.enablePreviewScripts =
       getMPEConfig<boolean>('enablePreviewScripts') ?? false;
 

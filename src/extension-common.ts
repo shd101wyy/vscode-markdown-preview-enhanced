@@ -1496,6 +1496,27 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
   );
 
   context.subscriptions.push(
+    vscode.window.onDidChangeActiveTextEditor(() => {
+      // Only the grant has an event of VS Code's own. It takes trust back
+      // without reloading the window: VS Code 1.149 stops and starts the
+      // extension hosts then, which runs this file again. A host that keeps
+      // them running is covered here, where the user is back in the editor.
+      if (notebooksManager.trustChanged()) {
+        notebooksManager.updateAllNotebooksConfig();
+      }
+    }),
+  );
+
+  context.subscriptions.push(
+    vscode.workspace.onDidGrantWorkspaceTrust(() => {
+      // The notebooks were opened while the user did not vouch for the files
+      // of the workspace: none of its `.crossnote` directory was applied, and
+      // script execution was off. Both are read again now.
+      notebooksManager.updateAllNotebooksConfig();
+    }),
+  );
+
+  context.subscriptions.push(
     vscode.window.onDidChangeTextEditorSelection(async (event) => {
       if (isMarkdownFile(event.textEditor.document)) {
         const previewMode = getPreviewMode();

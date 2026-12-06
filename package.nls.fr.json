@@ -164,5 +164,6 @@
   "markdown-preview-enhanced.unlockSidePanelPreview.title": "Déverrouiller l’aperçu du panneau latéral",
   "markdown-preview-enhanced.refreshSidePanelPreview.title": "Actualiser l’aperçu du panneau latéral",
   "markdown-preview-enhanced.openSidePanelSourceInEditor.title": "Ouvrir le fichier source dans l’éditeur",
-  "markdown-preview-enhanced.popOutSidePanelPreviewToEditor.title": "Ouvrir l’aperçu dans un onglet de l’éditeur"
+  "markdown-preview-enhanced.popOutSidePanelPreviewToEditor.title": "Ouvrir l’aperçu dans un onglet de l’éditeur",
+  "workspaceTrust.description": "Les paramètres qui décident quels programmes sont exécutés, d’où la page charge ses scripts, quels protocoles sont acceptés dans les liens, où sont envoyés ou enregistrés le texte et les images d’une note, ou où se trouve la configuration propre de l’utilisateur sont ignorés dans un espace de travail non approuvé : sinon, un dépôt pourrait les définir rien qu’en fournissant son propre `.vscode/settings.json`."
 }

@@ -21,8 +21,15 @@ const recorder = {
   tabChangeHandlers: [],
   closeDocumentHandlers: [],
   configurationChangeHandlers: [],
+  trustGrantHandlers: [],
   createdPanels: [],
   shownDocuments: [],
+  /** What `Notebook.init` was given, once per notebook. */
+  notebookInits: [],
+  /** Every `loadConfigsInDirectory(directoryPath, fs, create)`. */
+  loadConfigsCalls: [],
+  /** Every directory `vscode.workspace.fs.createDirectory` was asked for. */
+  createdDirectories: [],
   reset() {
     this.commands = new Map();
     this.executedCommands = [];
@@ -37,8 +44,12 @@ const recorder = {
     this.tabChangeHandlers = [];
     this.closeDocumentHandlers = [];
     this.configurationChangeHandlers = [];
+    this.trustGrantHandlers = [];
     this.createdPanels = [];
     this.shownDocuments = [];
+    this.notebookInits = [];
+    this.loadConfigsCalls = [];
+    this.createdDirectories = [];
     globalThis.__vscodeStubVersion = '1.107.0';
   },
 };
@@ -82,6 +93,9 @@ const VSCODE_STUB_SOURCE = `
     }
     static joinPath(base, ...parts) {
       return new Uri(base.scheme, base.authority, [base.path, ...parts].join('/'));
+    }
+    static from({ scheme, authority, path, query, fragment }) {
+      return new Uri(scheme, authority, path, query, fragment);
     }
     get fsPath() {
       // Mirror vscode-uri: a UNC path is "//server/share/a.md" with the
@@ -272,9 +286,16 @@ const VSCODE_STUB_SOURCE = `
           globalThis.__vscodeStubFsStat
             ? globalThis.__vscodeStubFsStat(uri)
             : ({}),
+        createDirectory: async (uri) => {
+          recorder.createdDirectories.push(uri.path);
+        },
       },
       onDidChangeConfiguration: (handler) => {
         recorder.configurationChangeHandlers.push(handler);
+        return disposable;
+      },
+      onDidGrantWorkspaceTrust: (handler) => {
+        recorder.trustGrantHandlers.push(handler);
         return disposable;
       },
       onDidSaveTextDocument: event,
@@ -364,26 +385,39 @@ const CROSSNOTE_STUB_SOURCE = `
       // the default one as its second argument.
       init: async (args) => {
         globalThis.__vscodeStubRecorder.notebookInits.push(args);
-        const init = ({ notebookPath, fs }) => ({
-          notebookPath,
-          notes: {},
-          config: {},
-          fs: { ...fs, exists: async () => false },
-          updateConfig: () => {},
-          refreshNotesIfNotLoaded: async () => {
-            globalThis.__vscodeStubNotebookRefreshes.push('ifNotLoaded');
-            return {};
-          },
-          refreshNotesIncremental: async () => {
-            globalThis.__vscodeStubNotebookRefreshes.push('incremental');
-            return {};
-          },
-          getNoteBacklinks: async () => [],
-          getNotesReferringToTag: async () => ({}),
-          getAllTags: async () => [],
-          getNoteMarkdownEngine: () => globalThis.__crossnoteStubEngine(),
-          clearAllNoteMarkdownEngineCaches: () => {},
-        });
+        const init = ({ notebookPath, fs }) => {
+          const notebook = {
+            notebookPath,
+            notes: {},
+            config: {},
+            // What a notebook answers while it is asked about a file of its
+            // directory: the stub has no disk.
+            fs: {
+              ...fs,
+              exists: async (filePath) =>
+                globalThis.__vscodeStubNotebookFsExists
+                  ? globalThis.__vscodeStubNotebookFsExists(filePath)
+                  : false,
+            },
+            updateConfig: (config) => {
+              notebook.config = { ...notebook.config, ...config };
+            },
+            refreshNotesIfNotLoaded: async () => {
+              globalThis.__vscodeStubNotebookRefreshes.push('ifNotLoaded');
+              return {};
+            },
+            refreshNotesIncremental: async () => {
+              globalThis.__vscodeStubNotebookRefreshes.push('incremental');
+              return {};
+            },
+            getNoteBacklinks: async () => [],
+            getNotesReferringToTag: async () => ({}),
+            getAllTags: async () => [],
+            getNoteMarkdownEngine: () => globalThis.__crossnoteStubEngine(),
+            clearAllNoteMarkdownEngineCaches: () => {},
+          };
+          return notebook;
+        };
         return globalThis.__crossnoteStubNotebookInit
           ? globalThis.__crossnoteStubNotebookInit(args, init)
           : init(args);
@@ -408,7 +442,11 @@ const CROSSNOTE_STUB_SOURCE = `
     },
     ImageUploader: {},
     getDefaultNotebookConfig: () => ({}),
-    loadConfigsInDirectory: async () => ({}),
+    loadConfigsInDirectory: async (directoryPath, _fs, create) => {
+      globalThis.__vscodeStubRecorder.loadConfigsCalls.push({ directoryPath, create });
+      // What the directory holds, as a test says it does.
+      return globalThis.__vscodeStubConfigs?.[directoryPath] ?? {};
+    },
     matter: (text) => {
       if (globalThis.__crossnoteStubMatter) {
         return globalThis.__crossnoteStubMatter(text);
@@ -457,6 +495,8 @@ globalThis.__vscodeStubOpenTextDocument = undefined;
 globalThis.__vscodeStubExecuteCommand = undefined;
 globalThis.__vscodeStubFsReadFile = undefined;
 globalThis.__vscodeStubFsStat = undefined;
+globalThis.__vscodeStubNotebookFsExists = undefined;
+globalThis.__vscodeStubConfigs = {};
 globalThis.__vscodeStubVersion = '1.107.0';
 function defaultMarkdownEngine() {
   return {
@@ -511,6 +551,17 @@ module.exports = {
   },
   setWorkspaceTrusted(trusted) {
     globalThis.__vscodeStubIsTrusted = trusted;
+  },
+  /** What a notebook's `fs.exists` answers; `false` for everything when unset. */
+  setNotebookFsExists(fn) {
+    globalThis.__vscodeStubNotebookFsExists = fn;
+  },
+  /**
+   * What each configuration directory holds, by its path — the files of a
+   * `.crossnote` directory, as `loadConfigsInDirectory` reads them.
+   */
+  setConfigDirectories(configs) {
+    globalThis.__vscodeStubConfigs = configs;
   },
   setActiveTextEditor(editor) {
     globalThis.__vscodeStubActiveTextEditor = editor;

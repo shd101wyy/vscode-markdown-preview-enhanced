@@ -164,5 +164,6 @@
   "markdown-preview-enhanced.unlockSidePanelPreview.title": "解锁侧面板预览",
   "markdown-preview-enhanced.refreshSidePanelPreview.title": "刷新侧面板预览",
   "markdown-preview-enhanced.openSidePanelSourceInEditor.title": "在编辑器中打开源文件",
-  "markdown-preview-enhanced.popOutSidePanelPreviewToEditor.title": "在编辑器标签页中打开预览"
+  "markdown-preview-enhanced.popOutSidePanelPreviewToEditor.title": "在编辑器标签页中打开预览",
+  "workspaceTrust.description": "决定运行哪些程序、页面从哪里加载脚本、链接接受哪些协议、笔记的文字和图片被发送或保存到哪里、或用户自己的配置存放在哪里的设置，在不受信任的工作区中会被忽略：否则仓库只需自带 `.vscode/settings.json` 就能设置它们。"
 }

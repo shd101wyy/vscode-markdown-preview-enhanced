@@ -164,5 +164,6 @@
   "markdown-preview-enhanced.unlockSidePanelPreview.title": "サイドパネルプレビューのロックを解除",
   "markdown-preview-enhanced.refreshSidePanelPreview.title": "サイドパネルプレビューを更新",
   "markdown-preview-enhanced.openSidePanelSourceInEditor.title": "ソースファイルをエディターで開く",
-  "markdown-preview-enhanced.popOutSidePanelPreviewToEditor.title": "エディタータブでプレビューを開く"
+  "markdown-preview-enhanced.popOutSidePanelPreviewToEditor.title": "エディタータブでプレビューを開く",
+  "workspaceTrust.description": "どのプログラムを実行するか、ページがどこからスクリプトを読み込むか、リンクにどのプロトコルを許可するか、ノートのテキストや画像をどこに送信・保存するか、またはユーザー自身の構成をどこに置くかを決める設定は、信頼されていないワークスペースでは無視されます。そのままでは、リポジトリが独自の `.vscode/settings.json` を同梱するだけでこれらを設定できてしまいます。"
 }
