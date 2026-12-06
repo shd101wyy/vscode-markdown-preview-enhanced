@@ -71,7 +71,7 @@
     "run-in-browser:watch": "node build.js --web-dev && concurrently \"vscode-test-web --browser none --extensionDevelopmentPath=. ${SERVE_DIR:-.}\" \"npx http-server ./crossnote -p 6789 --cors\" \"node build.js --watch\"",
     "run-in-vscode-dev": "npx serve --cors -l 5000 --ssl-cert $HOME/certs/localhost.pem --ssl-key $HOME/certs/localhost-key.pem",
     "test": "pnpm test:unit",
-    "test:unit": "mocha --ui tdd --reporter spec test/ai-translation-cache.test.js test/block-id-helpers.test.js test/build-artifacts.test.js test/crossnote-enum-settings.test.js test/crossnote-serve-output.test.js test/current-preview-source.test.js test/custom-editor-options.test.js test/custom-editor-single-preview.test.js test/editor-associations.test.js test/editor-screen-position.test.js test/editor-screen-rows.test.js test/filesystem-root-warning.test.js test/find-fragment-target-line.test.js test/image-helper.test.js test/l10n-bundles.test.js test/line-fragment.test.js test/native-runtime-compat.test.js test/preview-command-target.test.js test/preview-csp.test.js test/preview-local-files.test.js test/click-link-address.test.js test/preview-source-integration.test.js test/preview-tab-title.test.js test/rank-by-closeness.test.js test/restricted-configurations.test.js test/same-file-wikilink.test.js test/side-panel-preview.test.js test/task-checkbox.test.js test/trusted-script-roots.test.js test/unc-path-preview.test.js test/wikilink-file-name-case.test.js test/wikilink-helpers.test.js test/wikilink-piped-link.test.js test/workspace-trust.test.js",
+    "test:unit": "mocha --ui tdd --reporter spec test/ai-translation-cache.test.js test/block-id-helpers.test.js test/build-artifacts.test.js test/crossnote-enum-settings.test.js test/crossnote-serve-output.test.js test/current-preview-source.test.js test/custom-editor-options.test.js test/custom-editor-single-preview.test.js test/editor-associations.test.js test/editor-screen-position.test.js test/editor-screen-rows.test.js test/filesystem-root-warning.test.js test/find-fragment-target-line.test.js test/image-helper.test.js test/l10n-bundles.test.js test/line-fragment.test.js test/link-schemes.test.js test/native-runtime-compat.test.js test/preview-command-target.test.js test/preview-csp.test.js test/preview-local-files.test.js test/click-link-address.test.js test/preview-source-integration.test.js test/preview-tab-title.test.js test/rank-by-closeness.test.js test/restricted-configurations.test.js test/same-file-wikilink.test.js test/side-panel-preview.test.js test/task-checkbox.test.js test/trusted-script-roots.test.js test/unc-path-preview.test.js test/wikilink-file-name-case.test.js test/wikilink-helpers.test.js test/wikilink-piped-link.test.js test/workspace-trust.test.js",
     "vscode:prepublish": "pnpm install --frozen-lockfile && pnpm build",
     "watch": "gulp copy-files && gulp clean-out && node build.js --watch",
     "check:tsc": "tsc --noEmit",
@@ -779,6 +779,16 @@
           "default": false,
           "type": "boolean"
         },
+        "markdown-preview-enhanced.additionalLinkSchemes": {
+          "markdownDescription": "%markdown-preview-enhanced.additionalLinkSchemes.markdownDescription%",
+          "scope": "application",
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?!(?:javascript|vbscript|data|command|blob|filesystem|file|vscode|vscode-insiders)$)[a-zA-Z][a-zA-Z0-9+.-]*$"
+          }
+        },
         "markdown-preview-enhanced.enableHTML5Embed": {
           "description": "%markdown-preview-enhanced.enableHTML5Embed.description%",
           "default": false,
@@ -1234,6 +1244,7 @@
     "husky": "^9.1.7",
     "lint-staged": "^15.5.2",
     "mocha": "^6.1.4",
+    "playwright-core": "^1.62.1",
     "prettier": "^3",
     "prettier-plugin-packagejson": "^3.0.2",
     "punycode": "2.3.1",
@@ -1241,8 +1252,7 @@
     "typescript": "^5.2.2",
     "typescript-eslint": "^8",
     "webpack": "^5.104.1",
-    "webpack-cli": "^5.1.4",
-    "playwright-core": "^1.62.1"
+    "webpack-cli": "^5.1.4"
   },
   "engines": {
     "vscode": "^1.82.0"

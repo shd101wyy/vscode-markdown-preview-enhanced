@@ -65,5 +65,7 @@
   "Side Panel preview is locked to the current file.": "Het zijpaneelvoorbeeld is vergrendeld op het huidige bestand.",
   "Side Panel preview is unlocked and will follow the active editor.": "Het zijpaneelvoorbeeld is ontgrendeld en volgt de actieve editor.",
   "No Markdown preview open": "Geen Markdown-voorbeeld geopend",
-  "Open a Markdown document or run \"Open Preview in Side Panel\" to view it here.": "Open een Markdown-document of voer \"Voorbeeld openen in zijpaneel\" uit om het hier te bekijken."
+  "Open a Markdown document or run \"Open Preview in Side Panel\" to view it here.": "Open een Markdown-document of voer \"Voorbeeld openen in zijpaneel\" uit om het hier te bekijken.",
+  "Markdown Preview Enhanced: the setting \"markdown-preview-enhanced.additionalLinkSchemes\" was refused ({list}), so no additional link scheme is approved. It takes scheme names without the colon, such as \"zotero\"; \"javascript\", \"file\" and the other reserved schemes cannot be approved.": "Markdown Preview Enhanced: de instelling \"markdown-preview-enhanced.additionalLinkSchemes\" is geweigerd ({list}), er is dus geen aanvullend linkschema goedgekeurd. Het neemt schemanamen zonder de dubbele punt, zoals \"zotero\"; \"javascript\", \"file\" en de andere gereserveerde schema's kunnen niet worden goedgekeurd.",
+  "Markdown Preview Enhanced: no application opened the link {href}. Is an application registered for the scheme \"{scheme}\"?": "Markdown Preview Enhanced: geen enkele applicatie heeft de koppeling {href} geopend. Is er een applicatie geregistreerd voor het schema \"{scheme}\"?"
 }
