@@ -101,27 +101,50 @@ class NotebooksManager {
     return opening;
   }
 
+  /**
+   * Open the notebook of a folder, once. Trust can change while that is being
+   * done — VS Code grants it without restarting its extensions — and what
+   * crossnote reads then it reads as the workspace is trusted at that moment;
+   * what a host hands a notebook while it is trusted stays with it (crossnote).
+   * So a notebook whose opening spans a change of trust is not kept: it is
+   * opened again, as the workspace is trusted now.
+   */
   private async openNotebook(
     workspaceFolderUri: vscode.Uri,
     uri: vscode.Uri,
   ): Promise<Notebook> {
-    let notebook: Notebook;
-    try {
-      notebook = await this.initNotebook(
-        workspaceFolderUri.toString(),
-        workspaceFolderUri,
-        additionalLinkSchemes(
-          getMPEConfig<unknown>('additionalLinkSchemes'),
-          vscode.env.uriScheme,
-        ),
-      );
-    } catch (error) {
-      this.failedNotebookPaths.add(workspaceFolderUri.toString());
-      throw error;
+    const notebookPath = workspaceFolderUri.toString();
+    for (;;) {
+      const trustedAsOpened = vscode.workspace.isTrusted;
+      const trustUnchanged = () =>
+        trustedAsOpened === vscode.workspace.isTrusted;
+      let notebook: Notebook;
+      try {
+        notebook = await this.initNotebook(
+          notebookPath,
+          workspaceFolderUri,
+          additionalLinkSchemes(
+            getMPEConfig<unknown>('additionalLinkSchemes'),
+            vscode.env.uriScheme,
+          ),
+        );
+      } catch (error) {
+        this.failedNotebookPaths.add(notebookPath);
+        throw error;
+      }
+      if (trustUnchanged()) {
+        this.notebooks.push(notebook);
+        await this.applyConfig(notebook, uri);
+        if (trustUnchanged()) {
+          return notebook;
+        }
+        this.notebooks = this.notebooks.filter((opened) => opened !== notebook);
+      }
+      // The notebooks and the previews are brought in line with the trust of
+      // now, as at any use of a notebook; whoever else is waiting for this
+      // opening waits for the next one.
+      this.syncTrust();
     }
-    this.notebooks.push(notebook);
-    await this.applyConfig(notebook, uri);
-    return notebook;
   }
 
   /**
@@ -271,6 +294,7 @@ class NotebooksManager {
     const notebook = await this.getNotebook(uri);
     notebook.updateConfig(
       await this.loadNotebookConfig(
+        notebook,
         uri,
         createWorkspaceConfigDirectoryIfNotExists,
       ),
@@ -321,20 +345,22 @@ class NotebooksManager {
     return takenBack;
   }
 
-  /** Load a notebook's configuration, then tell it the host-only flags of crossnote. */
+  /** Tell the host-only flags of crossnote to a notebook and load its configuration. */
   private async applyConfig(notebook: Notebook, uri: vscode.Uri) {
-    notebook.updateConfig(await this.loadNotebookConfig(uri));
-    // Said after the configuration was read, as the trust of the workspace is
-    // read then too: it can change while that is being read.
     this.applyHostFlags(notebook);
+    notebook.updateConfig(await this.loadNotebookConfig(notebook, uri));
   }
 
+  /**
+   * The configuration of a notebook as it is now. The notebook is given, not
+   * asked for: while one is being opened, asking would wait for that opening
+   * itself.
+   */
   private async loadNotebookConfig(
+    notebook: Notebook,
     uri: vscode.Uri,
     createWorkspaceConfigDirectoryIfNotExists: boolean = false,
   ): Promise<Partial<MarkdownPreviewEnhancedConfig>> {
-    const notebook = await this.getNotebook(uri);
-
     // Global config
     let globalConfig: Partial<NotebookConfig> = {};
     if (!isVSCodeWebExtension()) {

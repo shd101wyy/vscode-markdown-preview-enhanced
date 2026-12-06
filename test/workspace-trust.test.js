@@ -16,7 +16,8 @@
  *   directory is applied;
  * - when trust is taken back, the notebooks are opened again, and a preview
  *   takes the notebook that is current;
- * - a notebook whose opening failed is tried again when trust changes.
+ * - a notebook whose opening failed is tried again when trust changes, and one
+ *   whose opening spans a change of trust is begun again.
  *
  * What VS Code itself does with the settings a repository ships in its
  * `.vscode/settings.json` is `test/restricted-configurations.test.js`.
@@ -87,6 +88,11 @@ function userSettings(settings) {
 async function openNotebook() {
   const manager = new bundle.NotebooksManager(makeExtensionContext());
   return manager.getNotebook(bundle.Uri.file('/ws/a.md'));
+}
+
+/** What each notebook was told of the workspace's trust as it was made. */
+function howNotebooksWereMade() {
+  return recorder.notebookInits.map((args) => args.trusted);
 }
 
 /** The directories `loadConfigsInDirectory` was asked to read, in order. */
@@ -306,24 +312,92 @@ suite('a workspace that is not trusted', function () {
     assert.strictEqual(notebook.config.enableScriptExecution, true);
   });
 
-  test('a notebook is told the trust of the moment its configuration was read', async function () {
-    // Trust can be granted while a notebook is being opened — VS Code restarts
-    // nothing then — and taken back in a host that keeps running.
+  // Trust can change while a notebook is being opened: VS Code grants it
+  // without restarting its extensions, and a host that keeps running sees it
+  // taken back too. What crossnote reads then it reads as the workspace is
+  // trusted at that moment, and what a host hands a notebook while it is
+  // trusted stays with it — so a notebook whose opening spans a change of
+  // trust is not kept.
+
+  test('a notebook that was being made while trust was taken back is made again', async function () {
+    this.timeout(5000);
+    setNotebookInit(async (args, init) => {
+      setNotebookInit(undefined);
+      setWorkspaceTrusted(false);
+      return init(args);
+    });
+    const manager = new bundle.NotebooksManager(makeExtensionContext());
+    const uri = bundle.Uri.file('/ws/a.md');
+
+    const notebook = await manager.getNotebook(uri);
+
+    assert.deepStrictEqual(howNotebooksWereMade(), [true, false]);
+    assert.strictEqual(notebook.trusted, false);
+    assert.strictEqual(notebook, await manager.getNotebook(uri));
+  });
+
+  test('a notebook whose configuration was being read while trust was taken back is opened again, and the directory of the workspace is not read', async function () {
+    this.timeout(5000);
     const manager = new bundle.NotebooksManager(makeExtensionContext());
     setConfigDirectories({
-      // ... and here it is taken back while the user's configuration is read.
       get [GLOBAL_CONFIG_DIRECTORY]() {
         setWorkspaceTrusted(false);
         return {};
       },
       [WORKSPACE_CONFIG_DIRECTORY]: { enableExtendedTableSyntax: true },
     });
+    const uri = bundle.Uri.file('/ws/a.md');
 
-    const notebook = await manager.getNotebook(bundle.Uri.file('/ws/a.md'));
+    const notebook = await manager.getNotebook(uri);
 
+    assert.deepStrictEqual(howNotebooksWereMade(), [true, false]);
+    assert.deepStrictEqual(loadedDirectories(), [
+      GLOBAL_CONFIG_DIRECTORY,
+      GLOBAL_CONFIG_DIRECTORY,
+    ]);
     assert.strictEqual(notebook.trusted, false);
-    assert.deepStrictEqual(loadedDirectories(), [GLOBAL_CONFIG_DIRECTORY]);
     assert.strictEqual(notebook.config.enableExtendedTableSyntax, false);
+  });
+
+  test('a notebook that was given the configuration of a trusted workspace just before trust was taken back is not kept', async function () {
+    this.timeout(5000);
+    const manager = new bundle.NotebooksManager(makeExtensionContext());
+    setConfigDirectories({
+      [WORKSPACE_CONFIG_DIRECTORY]: {
+        get enableExtendedTableSyntax() {
+          setWorkspaceTrusted(false);
+          return true;
+        },
+      },
+    });
+    const uri = bundle.Uri.file('/ws/a.md');
+
+    const notebook = await manager.getNotebook(uri);
+
+    assert.deepStrictEqual(howNotebooksWereMade(), [true, false]);
+    assert.strictEqual(notebook.trusted, false);
+    assert.strictEqual(notebook.config.enableExtendedTableSyntax, false);
+  });
+
+  test('a notebook that was being opened while trust was granted is opened again, and is the one the manager has', async function () {
+    this.timeout(5000);
+    setWorkspaceTrusted(false);
+    setConfigDirectories({
+      get [GLOBAL_CONFIG_DIRECTORY]() {
+        setWorkspaceTrusted(true);
+        return {};
+      },
+      [WORKSPACE_CONFIG_DIRECTORY]: { enableExtendedTableSyntax: true },
+    });
+    const manager = new bundle.NotebooksManager(makeExtensionContext());
+    const uri = bundle.Uri.file('/ws/a.md');
+
+    const notebook = await manager.getNotebook(uri);
+
+    assert.deepStrictEqual(howNotebooksWereMade(), [false, true]);
+    assert.strictEqual(notebook.trusted, true);
+    assert.strictEqual(notebook, await manager.getNotebook(uri));
+    assert.strictEqual(notebook.config.enableExtendedTableSyntax, true);
   });
 
   test('a notebook whose opening failed is tried again when trust changes', async function () {
