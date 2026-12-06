@@ -164,5 +164,5 @@
   "markdown-preview-enhanced.refreshSidePanelPreview.title": "Atualizar pré-visualização do painel lateral",
   "markdown-preview-enhanced.openSidePanelSourceInEditor.title": "Abrir arquivo fonte no editor",
   "markdown-preview-enhanced.popOutSidePanelPreviewToEditor.title": "Abrir pré-visualização em aba do editor",
-  "workspaceTrust.description": "As configurações que decidem quais programas são executados, de onde a página carrega seus scripts, para onde o texto e as imagens de uma nota são enviados ou salvos, ou onde fica a configuração própria do usuário são ignoradas em um workspace não confiável: caso contrário, um repositório poderia defini-las apenas incluindo seu próprio `.vscode/settings.json`."
+  "workspaceTrust.description": "As configurações que decidem quais programas são executados, de onde a página carrega seus scripts, quais protocolos são aceitos em links, para onde o texto e as imagens de uma nota são enviados ou salvos, ou onde fica a configuração própria do usuário são ignoradas em um workspace não confiável: caso contrário, um repositório poderia defini-las apenas incluindo seu próprio `.vscode/settings.json`."
 }

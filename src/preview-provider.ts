@@ -348,9 +348,12 @@ export class PreviewProvider {
   private readonly translatedMarkdownOverrides: Map<string, string> = new Map();
 
   /**
-   * Each PreviewProvider has a one notebook.
+   * The notebook of the workspace, which the engine of every note is taken
+   * from. `null` from the moment trust is taken back from the workspace until
+   * the notebook is opened again (`takeTheCurrentNotebook`).
    */
-  private notebook!: Notebook;
+  private notebook: Notebook | null = null;
+  private workspaceFolderUri!: vscode.Uri;
 
   /**
    * VSCode extension context
@@ -453,9 +456,33 @@ export class PreviewProvider {
     workspaceFolderUri: vscode.Uri,
   ) {
     this.context = context;
+    this.workspaceFolderUri = workspaceFolderUri;
     this.notebook =
       await this.getNotebooksManager().getNotebook(workspaceFolderUri);
     return this;
+  }
+
+  /**
+   * The notebooks manager calls this when it opens its notebooks again
+   * because trust was taken back from the workspace: the notebook this
+   * preview kept was opened as the workspace was trusted, so it is not used
+   * anymore. The preview renders nothing until the notebook is there again,
+   * and then every preview is shown again.
+   */
+  public takeTheCurrentNotebook(): void {
+    this.notebook = null;
+    void this.getNotebooksManager()
+      .getNotebook(this.workspaceFolderUri)
+      .then(
+        (notebook) => {
+          this.notebook = notebook;
+          this.refreshAllPreviews();
+        },
+        (error) => {
+          console.error(error);
+          vscode.window.showErrorMessage(String(error));
+        },
+      );
   }
 
   private getNotebooksManager() {
@@ -509,7 +536,7 @@ export class PreviewProvider {
 
   public refreshAllPreviews() {
     // clear caches
-    this.notebook.clearAllNoteMarkdownEngineCaches();
+    this.notebook?.clearAllNoteMarkdownEngineCaches();
 
     // refresh iframes
     if (getPreviewMode() === PreviewMode.SinglePreview) {
@@ -758,8 +785,17 @@ export class PreviewProvider {
    */
   public destroyEngine(_sourceUri: vscode.Uri) {}
 
-  private getEngine(sourceUri: Uri) {
-    return this.notebook.getNoteMarkdownEngine(sourceUri.fsPath);
+  /**
+   * The engine of a note, or `null` while the notebook is being opened again
+   * because trust was taken back from the workspace: nothing is rendered with
+   * the notebook that was kept from before, whichever change asks for a
+   * render first.
+   */
+  private getEngine(
+    sourceUri: Uri,
+  ): ReturnType<Notebook['getNoteMarkdownEngine']> | null {
+    this.getNotebooksManager().syncTrust();
+    return this.notebook?.getNoteMarkdownEngine(sourceUri.fsPath) ?? null;
   }
 
   private buildLocalResourceRoots(sourceUri: vscode.Uri): vscode.Uri[] {
@@ -809,6 +845,10 @@ export class PreviewProvider {
       inputStringOverride ?? document.getText() ?? '',
     );
     const engine = this.getEngine(sourceUri);
+    if (!engine) {
+      // Shown again when the notebook is there (`takeTheCurrentNotebook`).
+      return;
+    }
     try {
       // Tag this request so we can detect if a newer render overtook us
       // before the (potentially slow) HTML generation finishes.
@@ -1288,8 +1328,9 @@ export class PreviewProvider {
 
     const engine = this.getEngine(sourceUri);
     const previews = this.getPreviews(sourceUri);
-    // console.log('updateMarkdown: ', previews?.length);
-    if (!previews || !previews.length) {
+    // No notebook, or no preview: shown again when the notebook is there
+    // (`takeTheCurrentNotebook`).
+    if (!engine || !previews || !previews.length) {
       return;
     }
 

@@ -44,6 +44,14 @@ class NotebooksManager {
   private refusedRootWarnedPaths: Set<string> = new Set();
 
   /**
+   * The notebooks being opened, by path. One that is asked for while it is
+   * being opened is waited for, not opened a second time: whoever notices that
+   * trust was taken back and the preview of the workspace ask for the same
+   * notebook at the same moment.
+   */
+  private notebooksBeingOpened: Map<string, Promise<Notebook>> = new Map();
+
+  /**
    * The trust VS Code reported when the notebooks were last brought in line
    * with it (see `syncTrust`).
    */
@@ -75,11 +83,24 @@ class NotebooksManager {
         `Notebook initialization previously failed for: ${notebookPathStr}`,
       );
     }
+    let opening = this.notebooksBeingOpened.get(notebookPathStr);
+    if (!opening) {
+      opening = this.openNotebook(workspaceFolderUri, uri).finally(() => {
+        this.notebooksBeingOpened.delete(notebookPathStr);
+      });
+      this.notebooksBeingOpened.set(notebookPathStr, opening);
+    }
+    return opening;
+  }
 
+  private async openNotebook(
+    workspaceFolderUri: vscode.Uri,
+    uri: vscode.Uri,
+  ): Promise<Notebook> {
     let notebook: Notebook;
     try {
       notebook = await Notebook.init({
-        notebookPath: notebookPathStr,
+        notebookPath: workspaceFolderUri.toString(),
         fs: wrapVSCodeFSAsApi(
           workspaceFolderUri.scheme,
           workspaceFolderUri.authority,
@@ -92,7 +113,7 @@ class NotebooksManager {
         config: {},
       });
     } catch (error) {
-      this.failedNotebookPaths.add(notebookPathStr);
+      this.failedNotebookPaths.add(workspaceFolderUri.toString());
       throw error;
     }
     this.notebooks.push(notebook);
@@ -191,9 +212,11 @@ class NotebooksManager {
   /**
    * Nothing of the workspace may stay in a notebook that is open once VS
    * Code takes trust back from it: the notebooks are all opened again, as
-   * notebooks of a workspace that is not trusted. Asked at every use of a
-   * notebook and whenever the active editor changes. Returns whether trust
-   * had been taken back.
+   * notebooks of a workspace that is not trusted, and a preview — which
+   * keeps the notebook it took when it was made — takes the one that is
+   * current. Asked at every use of a notebook, whenever the active editor
+   * changes, and before a preview renders. Returns whether trust had been
+   * taken back.
    *
    * Only the grant has an event, and neither change reloads the window
    * (checked in 1.149). VS Code stops and starts the extension hosts when
@@ -203,7 +226,7 @@ class NotebooksManager {
    * The grant needs nothing here: its event loads the configuration of every
    * notebook again (`updateAllNotebooksConfig`).
    */
-  private syncTrust(): boolean {
+  public syncTrust(): boolean {
     if (!this.trustChanged()) {
       return false;
     }
@@ -212,13 +235,18 @@ class NotebooksManager {
       return false;
     }
     this.notebooks = [];
+    getAllPreviewProviders().forEach((provider) =>
+      provider.takeTheCurrentNotebook(),
+    );
     return true;
   }
 
-  /** Tell the host-only flags of crossnote to a notebook and load its configuration. */
+  /** Load a notebook's configuration, then tell it the host-only flags of crossnote. */
   private async applyConfig(notebook: Notebook, uri: vscode.Uri) {
-    this.applyHostFlags(notebook);
     notebook.updateConfig(await this.loadNotebookConfig(uri));
+    // Said after the configuration was read, as the trust of the workspace is
+    // read then too: it can change while that is being read.
+    this.applyHostFlags(notebook);
   }
 
   private async loadNotebookConfig(
@@ -248,18 +276,26 @@ class NotebooksManager {
     }
 
     // Workspace config: the files of a workspace the user does not vouch for
-    // are the repository's, not the user's configuration. They are applied
-    // only once the workspace is trusted; a command that needs one of them
-    // still has it created.
+    // are the repository's, not the user's configuration. They are read only
+    // once the workspace is trusted. A command that needs their directory
+    // still has it created, and nothing of it is read then: its `config.js`
+    // would be run — in a sandbox, yet run.
     let workspaceConfig: Partial<NotebookConfig> = {};
-    const trusted = vscode.workspace.isTrusted;
     const workspaceConfigPath = vscode.Uri.joinPath(
       getWorkspaceFolderUri(uri),
       './.crossnote',
     );
-    if (
+    if (!vscode.workspace.isTrusted) {
+      if (createWorkspaceConfigDirectoryIfNotExists) {
+        try {
+          await notebook.fs.mkdir(workspaceConfigPath.fsPath);
+        } catch (error) {
+          console.error(error);
+        }
+      }
+    } else if (
       createWorkspaceConfigDirectoryIfNotExists ||
-      (trusted && (await notebook.fs.exists(workspaceConfigPath.fsPath)))
+      (await notebook.fs.exists(workspaceConfigPath.fsPath))
     ) {
       try {
         workspaceConfig = await loadConfigsInDirectory(
@@ -269,9 +305,6 @@ class NotebooksManager {
         );
       } catch (error) {
         console.error(error);
-      }
-      if (!trusted) {
-        workspaceConfig = {};
       }
     }
 

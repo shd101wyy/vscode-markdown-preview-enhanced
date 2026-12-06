@@ -31,6 +31,7 @@
       "description": "%workspaceTrust.description%",
       "restrictedConfigurations": [
         "markdown-preview-enhanced.enableScriptExecution",
+        "markdown-preview-enhanced.markdownParser",
         "markdown-preview-enhanced.pandocArguments",
         "markdown-preview-enhanced.pandocMarkdownFlavor",
         "markdown-preview-enhanced.latexEngine",
@@ -39,8 +40,12 @@
         "markdown-preview-enhanced.krokiServer",
         "markdown-preview-enhanced.webSequenceDiagramsServer",
         "markdown-preview-enhanced.webSequenceDiagramsApiKey",
+        "markdown-preview-enhanced.mathRenderingOnlineService",
+        "markdown-preview-enhanced.aiTranslationProvider",
+        "markdown-preview-enhanced.aiTranslationModel",
         "markdown-preview-enhanced.puppeteerArgs",
         "markdown-preview-enhanced.mathjaxScriptSrc",
+        "markdown-preview-enhanced.mathjaxV3ScriptSrc",
         "markdown-preview-enhanced.jsdelivrCdnHost",
         "markdown-preview-enhanced.imageUploader",
         "markdown-preview-enhanced.imageFolderPath",
@@ -48,7 +53,8 @@
         "markdown-preview-enhanced.qiniuSecretKey",
         "markdown-preview-enhanced.qiniuBucket",
         "markdown-preview-enhanced.qiniuDomain",
-        "markdown-preview-enhanced.configPath"
+        "markdown-preview-enhanced.configPath",
+        "markdown-preview-enhanced.protocolsWhiteList"
       ]
     }
   },

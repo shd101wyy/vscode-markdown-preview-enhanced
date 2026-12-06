@@ -25,6 +25,8 @@ const recorder = {
   notebookInits: [],
   /** Every `loadConfigsInDirectory(directoryPath, fs, create)`. */
   loadConfigsCalls: [],
+  /** Every directory `vscode.workspace.fs.createDirectory` was asked for. */
+  createdDirectories: [],
   reset() {
     this.commands = new Map();
     this.executedCommands = [];
@@ -41,6 +43,7 @@ const recorder = {
     this.shownDocuments = [];
     this.notebookInits = [];
     this.loadConfigsCalls = [];
+    this.createdDirectories = [];
     globalThis.__vscodeStubVersion = '1.107.0';
   },
 };
@@ -84,6 +87,9 @@ const VSCODE_STUB_SOURCE = `
     }
     static joinPath(base, ...parts) {
       return new Uri(base.scheme, base.authority, [base.path, ...parts].join('/'));
+    }
+    static from({ scheme, authority, path, query, fragment }) {
+      return new Uri(scheme, authority, path, query, fragment);
     }
     get fsPath() {
       // Mirror vscode-uri: a UNC path is "//server/share/a.md" with the
@@ -274,6 +280,9 @@ const VSCODE_STUB_SOURCE = `
           globalThis.__vscodeStubFsStat
             ? globalThis.__vscodeStubFsStat(uri)
             : ({}),
+        createDirectory: async (uri) => {
+          recorder.createdDirectories.push(uri.path);
+        },
       },
       onDidChangeConfiguration: (handler) => {
         recorder.configurationChangeHandlers.push(handler);

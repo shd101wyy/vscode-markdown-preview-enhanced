@@ -13,14 +13,21 @@
  * the declaration it is active, and a repository setting
  * `enableScriptExecution: true` is returned as the default.
  *
- * This is about the settings of VS Code only. The same keys written in a
- * repository's `.crossnote/config.js` are taken out by crossnote itself
- * (`SECURITY_SENSITIVE_CONFIG_KEYS` in its `src/notebook/config-helper.ts`),
- * and in a workspace that is not trusted none of that directory is loaded at
- * all (`test/workspace-trust.test.js`). The lists are kept alike by hand.
+ * Which settings those are is said by their names (`NAMES_A_REPOSITORY_MUST_NOT_SET`
+ * below), and the list in `package.json` is kept equal to the settings whose
+ * names say so. So a new setting that names a program, a place something is
+ * sent to or loaded from, or a location cannot be forgotten, and nothing is
+ * restricted without its name saying why.
  *
  * A setting of `machine` or `application` scope needs no entry: a workspace
  * cannot set those at all.
+ *
+ * This is about the settings of VS Code only. The same keys written in a
+ * repository's `.crossnote/config.js` are taken out by crossnote itself
+ * (`SECURITY_SENSITIVE_CONFIG_KEYS` in its `src/notebook/config-helper.ts`),
+ * and in a workspace that is not trusted none of that directory is read at
+ * all (`test/workspace-trust.test.js`). That list is not exported by
+ * crossnote: the two are compared by hand when either changes.
  */
 
 const assert = require('assert');
@@ -43,42 +50,22 @@ const settings = Object.assign(
 );
 
 const PREFIX = 'markdown-preview-enhanced.';
-const SETTINGS_A_REPOSITORY_MUST_NOT_SET = [
-  // where the user's own configuration lives: the extension makes that
-  // directory and fills it with its files when missing, and reads the
-  // `config.js` in it for every preview
-  'configPath',
-  // the settings that name a program, the arguments of one, or a script one
-  // of them loads (`pandocMarkdownFlavor` is pandoc's `--from`, which takes
-  // the name of a Lua reader file)
-  'enableScriptExecution',
-  'pandocPath',
-  'chromePath',
-  'imageMagickPath',
-  'markdownYoBinaryPath',
-  'pandocArguments',
-  'pandocMarkdownFlavor',
-  'latexEngine',
-  'd2Path',
-  'plantumlJarPath',
-  'puppeteerArgs',
-  // from where the page loads its scripts
-  'mathjaxScriptSrc',
-  'jsdelivrCdnHost',
-  // where the text of a note is sent to be made a diagram of, and the key
-  // that is sent along to one of them
-  'plantumlServer',
-  'krokiServer',
-  'webSequenceDiagramsServer',
-  'webSequenceDiagramsApiKey',
-  // where a pasted image is saved or uploaded, and with which credentials
-  'imageFolderPath',
-  'imageUploader',
-  'qiniuAccessKey',
-  'qiniuSecretKey',
-  'qiniuBucket',
-  'qiniuDomain',
-];
+
+/**
+ * How the settings a repository must not set are named, by what they decide:
+ *
+ * - which program runs, or with what: `ScriptExecution`, `Parser`, `Engine`,
+ *   `Flavor`, `Arguments`, `Args` (`pandocMarkdownFlavor` is pandoc's `--from`,
+ *   which takes the name of a Lua reader file);
+ * - where something of a note is sent to, and the key sent along: `Server`,
+ *   `OnlineService`, `Provider`, `Model`, `ApiKey`, `SecretKey`, `AccessKey`;
+ * - from where the page loads its scripts: `ScriptSrc`, `Host`;
+ * - where a file is read from or written to: `Path`, `Bucket`, `Domain`;
+ * - where an image goes: `Uploader`;
+ * - which addresses are left as they are written: `WhiteList`.
+ */
+const NAMES_A_REPOSITORY_MUST_NOT_SET =
+  /(ScriptExecution|Parser|Engine|Flavor|Arguments|Args|Path|Server|OnlineService|Provider|Model|ApiKey|SecretKey|AccessKey|ScriptSrc|Host|Uploader|Bucket|Domain|WhiteList)$/;
 
 suite(
   'settings a repository must not set in a workspace that is not trusted',
@@ -98,31 +85,20 @@ suite(
       );
     });
 
-    test('each of them is restricted there, or is of a scope a workspace cannot set', () => {
+    test('exactly the settings whose names say so are restricted', () => {
       assert.ok(Array.isArray(trust.restrictedConfigurations));
-      for (const key of SETTINGS_A_REPOSITORY_MUST_NOT_SET) {
-        const setting = settings[PREFIX + key];
-        assert.ok(setting, `${PREFIX + key} is not contributed`);
-        const scope = setting.scope || 'window';
-        assert.ok(
-          trust.restrictedConfigurations.includes(PREFIX + key) ||
-            scope === 'machine' ||
-            scope === 'application',
-          `${PREFIX + key} is ${scope}: add it to restrictedConfigurations`,
-        );
-      }
-    });
-
-    test('nothing is restricted that is not a setting a workspace can set', () => {
-      for (const full of trust.restrictedConfigurations) {
+      const byName = Object.keys(settings).filter((full) => {
         const setting = settings[full];
-        assert.ok(setting, `${full} is restricted but not contributed`);
-        const scope = setting.scope || 'window';
-        assert.ok(
-          scope !== 'machine' && scope !== 'application',
-          `${full} is ${scope}: VS Code already keeps it from a workspace`,
+        return (
+          NAMES_A_REPOSITORY_MUST_NOT_SET.test(full.slice(PREFIX.length)) &&
+          (setting.scope || 'window') === 'window'
         );
-      }
+      });
+      assert.deepStrictEqual(
+        byName.sort(),
+        [...trust.restrictedConfigurations].sort(),
+        'the list in package.json and the settings whose names say so differ',
+      );
     });
 
     test('every language is told what is restricted', () => {

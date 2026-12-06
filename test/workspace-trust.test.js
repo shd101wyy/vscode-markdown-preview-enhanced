@@ -9,11 +9,13 @@
  *   workspace (`trusted`), so that it loads none of the workspace's
  *   `.crossnote` directory and a note of it imports nothing from outside the
  *   workspace;
- * - the extension loads none of that directory either, except to create its
- *   files when a command is asked for them;
+ * - the extension loads none of that directory either; a command that needs
+ *   it has the directory made, and nothing of it read;
  * - script execution stays off, whoever turned the setting on;
  * - when trust is granted, the notebooks that are open learn of it, and the
- *   directory is applied.
+ *   directory is applied;
+ * - when trust is taken back, the notebooks are opened again, and a preview
+ *   takes the notebook that is current.
  *
  * What VS Code itself does with the settings a repository ships in its
  * `.vscode/settings.json` is `test/restricted-configurations.test.js`.
@@ -28,6 +30,7 @@ const {
   stubPlugin,
   setConfigurationScopes,
   setConfigDirectories,
+  setMarkdownEngine,
   setWorkspaceFolderResolver,
   setWorkspaceFolders,
   setWorkspaceTrusted,
@@ -144,6 +147,7 @@ suite('a workspace that is not trusted', function () {
     // activated are to stay.
     recorder.notebookInits = [];
     recorder.loadConfigsCalls = [];
+    recorder.createdDirectories = [];
     setWorkspaceFolders([{ uri: makeUri('/ws'), name: 'ws', index: 0 }]);
     setWorkspaceFolderResolver(() => ({
       uri: makeUri('/ws'),
@@ -195,24 +199,25 @@ suite('a workspace that is not trusted', function () {
     assert.strictEqual(notebook.config.enableExtendedTableSyntax, true);
   });
 
-  test('creates the files of the directory when a command asks for them, and applies nothing of them', async function () {
+  test('creates the directory when a command asks for it, and reads nothing of it', async function () {
     setWorkspaceTrusted(false);
     setNotebookFsExists(() => false);
     const manager = new bundle.NotebooksManager(makeExtensionContext());
     await manager.getNotebook(bundle.Uri.file('/ws/a.md'));
     assert.deepStrictEqual(loadedDirectories(), [GLOBAL_CONFIG_DIRECTORY]);
+    assert.deepStrictEqual(recorder.createdDirectories, []);
 
     await manager.updateNotebookConfig(bundle.Uri.file('/ws/a.md'), true);
+    // The user's own configuration is read again, as after any change. The
+    // directory of the workspace is made for the command, and not read: its
+    // `config.js` would be run.
     assert.deepStrictEqual(loadedDirectories(), [
       GLOBAL_CONFIG_DIRECTORY,
       GLOBAL_CONFIG_DIRECTORY,
+    ]);
+    assert.deepStrictEqual(recorder.createdDirectories, [
       WORKSPACE_CONFIG_DIRECTORY,
     ]);
-    assert.strictEqual(
-      recorder.loadConfigsCalls[2].create,
-      true,
-      'the directory is created for the command',
-    );
     const reopened = await manager.getNotebook(bundle.Uri.file('/ws/a.md'));
     assert.strictEqual(reopened.config.enableExtendedTableSyntax, false);
   });
@@ -297,5 +302,88 @@ suite('a workspace that is not trusted', function () {
     assert.strictEqual(notebook.trusted, true);
     assert.strictEqual(notebook.config.enableExtendedTableSyntax, true);
     assert.strictEqual(notebook.config.enableScriptExecution, true);
+  });
+
+  test('a notebook is told the trust of the moment its configuration was read', async function () {
+    // Trust can be granted while a notebook is being opened — VS Code restarts
+    // nothing then — and taken back in a host that keeps running.
+    const manager = new bundle.NotebooksManager(makeExtensionContext());
+    setConfigDirectories({
+      // ... and here it is taken back while the user's configuration is read.
+      get [GLOBAL_CONFIG_DIRECTORY]() {
+        setWorkspaceTrusted(false);
+        return {};
+      },
+      [WORKSPACE_CONFIG_DIRECTORY]: { enableExtendedTableSyntax: true },
+    });
+
+    const notebook = await manager.getNotebook(bundle.Uri.file('/ws/a.md'));
+
+    assert.strictEqual(notebook.trusted, false);
+    assert.deepStrictEqual(loadedDirectories(), [GLOBAL_CONFIG_DIRECTORY]);
+    assert.strictEqual(notebook.config.enableExtendedTableSyntax, false);
+  });
+
+  // Last in the suite: a preview provider stays once it is made, and is told
+  // of every later change of trust.
+
+  test('a preview takes the notebook that is current once trust is taken back', async function () {
+    // A preview keeps the notebook it took when it was made, which was opened
+    // as the workspace was trusted.
+    const manager = bundle.PreviewProvider.notebooksManager;
+    const uri = bundle.Uri.file('/ws/a.md');
+    const provider = await bundle.PreviewProvider.getPreviewContentProvider(
+      uri,
+      makeExtensionContext(),
+    );
+    const trustedNotebook = provider.notebook;
+    assert.strictEqual(trustedNotebook.trusted, true);
+    const initsBefore = recorder.notebookInits.length;
+
+    setWorkspaceTrusted(false);
+    await manager.getNotebook(uri);
+    await settle();
+
+    assert.notStrictEqual(provider.notebook, trustedNotebook);
+    assert.strictEqual(provider.notebook.trusted, false);
+    assert.strictEqual(provider.notebook, await manager.getNotebook(uri));
+    // Opened once, for whoever asked: the preview did not open a second one.
+    assert.strictEqual(recorder.notebookInits.length, initsBefore + 1);
+  });
+
+  test('a preview that comes before anything else notices takes it too', async function () {
+    // No editor change and no use of a notebook yet: the preview itself is
+    // what finds that trust was taken back.
+    const manager = bundle.PreviewProvider.notebooksManager;
+    const uri = bundle.Uri.file('/ws/a.md');
+    const provider = await bundle.PreviewProvider.getPreviewContentProvider(
+      uri,
+      makeExtensionContext(),
+    );
+    await manager.getNotebook(uri);
+    const cached = [];
+    setMarkdownEngine(() => ({
+      cacheCodeChunkResult: (id, result) => cached.push([id, result]),
+    }));
+    provider.cacheCodeChunkResult(uri, 'chunk', 'while trusted');
+    assert.strictEqual(cached.length, 1);
+
+    setWorkspaceTrusted(false);
+    provider.cacheCodeChunkResult(uri, 'chunk', 'right after');
+    assert.strictEqual(
+      cached.length,
+      1,
+      'the notebook that was kept is not used',
+    );
+    assert.strictEqual(
+      provider.notebook,
+      null,
+      'and there is none for a moment',
+    );
+
+    await settle();
+    provider.cacheCodeChunkResult(uri, 'chunk', 'once it is there again');
+    assert.deepStrictEqual(cached[1], ['chunk', 'once it is there again']);
+    assert.strictEqual(provider.notebook.trusted, false);
   });
 });
