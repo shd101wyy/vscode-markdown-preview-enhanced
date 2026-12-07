@@ -1,6 +1,7 @@
 import { utility } from 'crossnote';
 import * as fs from 'fs';
 import * as path from 'path';
+import { pipeline } from 'stream';
 import * as vscode from 'vscode';
 import { getMPEConfig } from './config';
 import { getWorkspaceFolderUri, isMarkdownFile, isSameUri } from './utils';
@@ -65,6 +66,7 @@ export function pasteImageFile(sourceUri: string, imageFilePath: string) {
           return vscode.window.showErrorMessage(mkdirError.toString());
         }
         fs.stat(destPath, (err, _stat) => {
+          let copyTarget: string;
           if (err === null) {
             // file existed
             const lastDotOffset = imageFileName.lastIndexOf('.');
@@ -78,40 +80,49 @@ export function pasteImageFile(sourceUri: string, imageFilePath: string) {
                   imageFileName.slice(lastDotOffset)
                 : imageFileName + uid;
 
-            fs.createReadStream(imageFilePath).pipe(
-              fs.createWriteStream(
-                path.resolve(assetDirectoryPath, imageFileName),
-              ),
-            );
+            copyTarget = path.resolve(assetDirectoryPath, imageFileName);
           } else if (err.code === 'ENOENT') {
             // file doesn't exist
-            fs.createReadStream(imageFilePath).pipe(
-              fs.createWriteStream(destPath),
-            );
-
+            copyTarget = destPath;
             description = stripImageExtension(imageFileName);
           } else {
             return vscode.window.showErrorMessage(err.toString());
           }
 
-          vscode.window.showInformationMessage(
-            vscode.l10n.t('Image {name} has been copied to folder {folder}', {
-              name: imageFileName,
-              folder: assetDirectoryPath,
-            }),
+          // A bare .pipe() leaves a read/write stream error unhandled, which
+          // throws in the extension host and still inserts a link to an image
+          // that was never copied. pipeline() reports it to the callback.
+          pipeline(
+            fs.createReadStream(imageFilePath),
+            fs.createWriteStream(copyTarget),
+            (copyError) => {
+              if (copyError) {
+                return vscode.window.showErrorMessage(copyError.toString());
+              }
+
+              vscode.window.showInformationMessage(
+                vscode.l10n.t(
+                  'Image {name} has been copied to folder {folder}',
+                  {
+                    name: imageFileName,
+                    folder: assetDirectoryPath,
+                  },
+                ),
+              );
+
+              let url = `${imageFolderPath}/${imageFileName}`;
+              if (url.indexOf(' ') >= 0) {
+                url = url.replace(/ /g, '%20');
+              }
+
+              editor.edit((textEditorEdit) => {
+                textEditorEdit.insert(
+                  editor.selection.active,
+                  `![${description}](${url})`,
+                );
+              });
+            },
           );
-
-          let url = `${imageFolderPath}/${imageFileName}`;
-          if (url.indexOf(' ') >= 0) {
-            url = url.replace(/ /g, '%20');
-          }
-
-          editor.edit((textEditorEdit) => {
-            textEditorEdit.insert(
-              editor.selection.active,
-              `![${description}](${url})`,
-            );
-          });
         });
       });
     });
