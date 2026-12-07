@@ -6,6 +6,7 @@ const os = require('os');
 const path = require('path');
 const esbuild = require('esbuild');
 const {
+  recorder,
   stubPlugin,
   setConfiguration,
   setWorkspaceFolderResolver,
@@ -57,6 +58,8 @@ suite('image helper', function () {
 
   teardown(function () {
     bundle.vscode.window.visibleTextEditors.length = 0;
+    // The recorder is shared by every test file of a mocha run.
+    recorder.errors.length = 0;
     for (const dir of tempDirs) {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -118,5 +121,51 @@ suite('image helper', function () {
     const copiedPath = path.join(root, 'assets', 'nested', 'diagram');
     assert.ok(fs.existsSync(copiedPath));
     assert.deepStrictEqual(inserted, ['![diagram](assets/nested/diagram)']);
+  });
+
+  test('pasteImageFile reports a copy failure instead of throwing or inserting a link', async function () {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mpe-img-'));
+    tempDirs.push(root);
+    const mdPath = path.join(root, 'note.md');
+    fs.writeFileSync(mdPath, '# Note\n');
+    const missingImg = path.join(root, 'does-not-exist.png');
+
+    setConfiguration({ imageFolderPath: 'assets' });
+    setWorkspaceFolderResolver(() => ({
+      uri: bundle.vscode.Uri.file(root),
+    }));
+
+    const inserted = [];
+    const mdUri = bundle.vscode.Uri.file(mdPath);
+    bundle.vscode.window.visibleTextEditors.push({
+      document: { uri: mdUri, fileName: mdPath, languageId: 'markdown' },
+      selection: { active: { line: 0, character: 0 } },
+      edit(cb) {
+        cb({
+          insert(_pos, text) {
+            inserted.push(text);
+          },
+        });
+        return Promise.resolve(true);
+      },
+    });
+    recorder.errors.length = 0;
+
+    bundle.pasteImageFile(mdUri.toString(), missingImg);
+
+    await new Promise((resolve, reject) => {
+      const deadline = Date.now() + 3000;
+      const poll = () => {
+        if (recorder.errors.length > 0) return resolve();
+        if (Date.now() > deadline) {
+          return reject(new Error('no error was reported for the failed copy'));
+        }
+        setTimeout(poll, 20);
+      };
+      poll();
+    });
+
+    assert.match(recorder.errors[0], /ENOENT/);
+    assert.deepStrictEqual(inserted, []);
   });
 });
