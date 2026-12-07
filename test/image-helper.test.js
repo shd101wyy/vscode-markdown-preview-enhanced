@@ -58,6 +58,8 @@ suite('image helper', function () {
 
   teardown(function () {
     bundle.vscode.window.visibleTextEditors.length = 0;
+    // The recorder is shared by every test file of a mocha run.
+    recorder.errors.length = 0;
     for (const dir of tempDirs) {
       fs.rmSync(dir, { recursive: true, force: true });
     }
