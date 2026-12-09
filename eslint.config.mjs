@@ -1,5 +1,6 @@
 import eslint from '@eslint/js';
 import tseslint from 'typescript-eslint';
+import nodeSecurity from 'eslint-plugin-node-security';
 
 export default tseslint.config(
   eslint.configs.recommended,
@@ -15,6 +16,12 @@ export default tseslint.config(
       'curly': 'warn',
       'eqeqeq': 'warn',
       'no-throw-literal': 'warn',
+    },
+  },
+  {
+    plugins: { 'node-security': nodeSecurity },
+    rules: {
+      'node-security/require-stream-error-handler': 'error',
     },
   },
   {

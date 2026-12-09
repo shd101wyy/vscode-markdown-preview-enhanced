@@ -63,6 +63,9 @@ importers:
       eslint:
         specifier: ^9
         version: 9.39.5(jiti@1.21.7)
+      eslint-plugin-node-security:
+        specifier: ^6.4.2
+        version: 6.4.2(eslint@9.39.5(jiti@1.21.7))(typescript@5.9.3)
       gulp:
         specifier: ^4.0.2
         version: 4.0.2
@@ -666,6 +669,21 @@ packages:
     engines: {node: ^18.17.0 || ^20.3.0 || >=21.0.0}
     cpu: [x64]
     os: [win32]
+
+  '@interlace/eslint-devkit@2.5.3':
+    resolution: {integrity: sha512-4Pnf7PxZSve3Gc1tD8E9KKzTrZ07TgjZM/jmjMJwDJTYVZ5FUW1pYxYqMOQeDbH0Ruuga/aZFMvz3kI7P/LICg==}
+    engines: {node: ^20.19.0 || ^22.13.0 || >=24}
+    peerDependencies:
+      eslint: ^8.40.0 || ^9.0.0 || ^10.0.0
+      oxc-resolver: ^11.24.2
+      typescript: '>=4.8.4'
+    peerDependenciesMeta:
+      eslint:
+        optional: true
+      oxc-resolver:
+        optional: true
+      typescript:
+        optional: true
 
   '@jitl/quickjs-ffi-types@0.32.0':
     resolution: {integrity: sha512-v9T+GQpmk43VDJ7d72sf0Nexhk+ArvtUihW27dy7lqAl0zBObFKtSBBIm5RBjwIhE8VwsPPm9PNuvPvNqLWUEg==}
@@ -2466,6 +2484,15 @@ packages:
     resolution: {integrity: sha512-2NlIDTwUWJN0mRPQOdtQBzbUHvdGY2P1VXSyU83Q3xKxM7WHX2Ql8dKq782Q9TgQUNOLEzEYu9bzLNj1q88I5w==}
     engines: {node: '>=6.0'}
     hasBin: true
+
+  eslint-plugin-node-security@6.4.2:
+    resolution: {integrity: sha512-Y3vhDN6w2tySCqMOibXN3JxwgsjgqX87YqfX7p1x1ftlJ1lcjRK+Ruc+PkW+i/O7eUW2b5vx50VqpgbEB1yctA==}
+    engines: {node: '>=22.13.0'}
+    peerDependencies:
+      eslint: ^8.40.0 || ^9.0.0 || ^10.0.0
+    peerDependenciesMeta:
+      eslint:
+        optional: true
 
   eslint-scope@8.4.0:
     resolution: {integrity: sha512-sNXOfKCn74rt8RICKMvJS7XKV/Xk9kA7DyJr8mJik3S7Cwgy3qlkkmyS2uQB3jiJg6VNdZd/pDBJu0nvG2NlTg==}
@@ -6243,6 +6270,11 @@ snapshots:
   '@img/sharp-win32-x64@0.34.5':
     optional: true
 
+  '@interlace/eslint-devkit@2.5.3(eslint@9.39.5(jiti@1.21.7))(typescript@5.9.3)':
+    optionalDependencies:
+      eslint: 9.39.5(jiti@1.21.7)
+      typescript: 5.9.3
+
   '@jitl/quickjs-ffi-types@0.32.0': {}
 
   '@jitl/quickjs-singlefile-cjs-release-sync@0.32.0':
@@ -8372,6 +8404,15 @@ snapshots:
       esutils: 2.0.3
     optionalDependencies:
       source-map: 0.6.1
+
+  eslint-plugin-node-security@6.4.2(eslint@9.39.5(jiti@1.21.7))(typescript@5.9.3):
+    dependencies:
+      '@interlace/eslint-devkit': 2.5.3(eslint@9.39.5(jiti@1.21.7))(typescript@5.9.3)
+    optionalDependencies:
+      eslint: 9.39.5(jiti@1.21.7)
+    transitivePeerDependencies:
+      - oxc-resolver
+      - typescript
 
   eslint-scope@8.4.0:
     dependencies:
