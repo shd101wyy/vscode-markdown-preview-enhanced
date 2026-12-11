@@ -1064,6 +1064,16 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
       .replace(
         /^https:\/\/([a-z][a-z0-9-]*)\+([^./]*)\.vscode-resource\.vscode-cdn\.net\//,
         (_match, resourceScheme: string, encodedAuthority: string) => {
+          // A remote window (WSL, SSH, a container) is another case: the
+          // extension runs on the remote host, where the note is a `file:`
+          // URI, and `asWebviewUri` turns that file into
+          // `vscode-remote://<authority of the window>/<path>` for the page.
+          // Mapped back as it stands, the address is no `file:` URI and its
+          // authority is lowercased; it is the file of that path on the
+          // remote host.
+          if (resourceScheme === 'vscode-remote' && scheme === 'file') {
+            return 'file:///';
+          }
           const authority = encodedAuthority.replace(
             /-([0-9a-f]{4})/gi,
             (_m, hex: string) => String.fromCharCode(parseInt(hex, 16)),

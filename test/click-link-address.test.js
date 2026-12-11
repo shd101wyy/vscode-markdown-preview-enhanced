@@ -153,6 +153,32 @@ suite('the address of a link clicked in the preview', function () {
     ]);
   });
 
+  test('a link of the preview of a remote window is a file of the remote host', async function () {
+    // The extension runs on the remote host (WSL, SSH, a container), where
+    // the note is a `file:` URI; VS Code gives that file to the page as
+    // `vscode-remote+<authority of the window>`, and lowercases the authority.
+    await click(
+      `https://vscode-remote+wsl-002bubuntu${CDN}/home/user/notes/a.md`,
+      'file',
+    );
+    assert.deepStrictEqual(opened, ['file:///home/user/notes/a.md']);
+    assert.strictEqual(
+      shownEditor.document.uri.toString(),
+      'file:///home/user/notes/a.md',
+    );
+  });
+
+  test('an office file of a remote window is handed on as a file of the remote host', async function () {
+    await click(
+      `https://vscode-remote+wsl-002bubuntu${CDN}/home/user/notes/a.pdf`,
+      'file',
+    );
+    assert.deepStrictEqual(opened, []);
+    assert.deepStrictEqual(recorder.openedFiles, [
+      ['file:///home/user/notes/a.pdf'],
+    ]);
+  });
+
   test('a line reference stays out of the document and goes to the editor', async function () {
     await click(
       `https://vscode-vfs+github${CDN}/owner/repo/a.md#L3`,

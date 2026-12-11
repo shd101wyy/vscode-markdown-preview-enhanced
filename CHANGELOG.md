@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Bug fixes
 
 - **A pasted image that cannot be copied shows an error, and no link is inserted** — the copy of a pasted image had no error handler, so when it failed (the image file was gone, or the folder could not be written to), the error went uncaught to the extension host, the "Image has been copied" message was shown all the same, and a link to an image that was never written was inserted into the note. The error is shown now and nothing is inserted; the message and the link come once the copy has completed ([#2513](https://github.com/shd101wyy/vscode-markdown-preview-enhanced/pull/2513) by @ofri-peretz).
+- **A link clicked in the preview of a remote window opens the file again** — since 0.8.42, in a WSL, SSH or container window a click on a link to another file of the note did not open it: the link was handed to the remote host's opener, which in WSL can open it in a browser there. It opens in VS Code again, as before 0.8.42 ([#2518](https://github.com/shd101wyy/vscode-markdown-preview-enhanced/pull/2518) by @mirinae3145).
 
 ### Security
 
