@@ -14,12 +14,15 @@ const recorder = {
   clipboard: { text: null },
   warnings: [],
   errors: [],
+  infos: [],
   notebookInits: [],
   openedExternal: [],
   openedFiles: [],
   activeEditorHandlers: [],
   tabChangeHandlers: [],
   closeDocumentHandlers: [],
+  textDocumentChangeHandlers: [],
+  textDocumentSaveHandlers: [],
   configurationChangeHandlers: [],
   trustGrantHandlers: [],
   createdPanels: [],
@@ -39,12 +42,15 @@ const recorder = {
     this.clipboard = { text: null };
     this.warnings = [];
     this.errors = [];
+    this.infos = [];
     this.notebookInits = [];
     this.openedExternal = [];
     this.openedFiles = [];
     this.activeEditorHandlers = [];
     this.tabChangeHandlers = [];
     this.closeDocumentHandlers = [];
+    this.textDocumentChangeHandlers = [];
+    this.textDocumentSaveHandlers = [];
     this.configurationChangeHandlers = [];
     this.trustGrantHandlers = [];
     this.createdPanels = [];
@@ -138,6 +144,8 @@ const VSCODE_STUB_SOURCE = `
 
   function createMockWebviewPanel(viewType, title, showOptions) {
     const disposeHandlers = [];
+    const messageHandlers = [];
+    const postedMessages = [];
     const panel = {
       viewType,
       title,
@@ -145,13 +153,23 @@ const VSCODE_STUB_SOURCE = `
       active: !(showOptions && showOptions.preserveFocus),
       iconPath: null,
       options: {},
+      postedMessages,
+      receiveMessage(message) {
+        messageHandlers.forEach((handler) => handler(message));
+      },
       webview: {
         html: '',
         options: {},
         cspSource: 'vscode-webview://mock',
         asWebviewUri: (uri) => uri,
-        onDidReceiveMessage: () => disposable,
-        postMessage: async () => true,
+        onDidReceiveMessage: (handler) => {
+          messageHandlers.push(handler);
+          return disposable;
+        },
+        postMessage: async (message) => {
+          postedMessages.push(message);
+          return true;
+        },
       },
       reveal: noop,
       onDidDispose(handler) {
@@ -172,7 +190,7 @@ const VSCODE_STUB_SOURCE = `
     get version() {
       return globalThis.__vscodeStubVersion ?? '1.107.0';
     },
-    ViewColumn: { One: 1, Two: 2, Beside: -2 },
+    ViewColumn: { Active: -1, One: 1, Two: 2, Beside: -2 },
     // Mirror vscode.l10n.t without a bundle: the source string is the
     // English text, with {name} placeholders substituted from the args
     // record (tests assert on the interpolated result).
@@ -193,7 +211,10 @@ const VSCODE_STUB_SOURCE = `
         recorder.warnings.push(message);
         return Promise.resolve(undefined);
       },
-      showInformationMessage: noop,
+      showInformationMessage: (message) => {
+        recorder.infos.push(message);
+        return Promise.resolve(undefined);
+      },
       showQuickPick: async () => undefined,
       showInputBox: async () => undefined,
       showTextDocument: async (doc, options) => {
@@ -321,8 +342,14 @@ const VSCODE_STUB_SOURCE = `
         recorder.trustGrantHandlers.push(handler);
         return disposable;
       },
-      onDidSaveTextDocument: event,
-      onDidChangeTextDocument: event,
+      onDidSaveTextDocument: (handler) => {
+        recorder.textDocumentSaveHandlers.push(handler);
+        return disposable;
+      },
+      onDidChangeTextDocument: (handler) => {
+        recorder.textDocumentChangeHandlers.push(handler);
+        return disposable;
+      },
       onDidCloseTextDocument: (handler) => {
         recorder.closeDocumentHandlers.push(handler);
         return disposable;

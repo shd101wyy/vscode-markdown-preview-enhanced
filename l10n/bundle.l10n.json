@@ -67,5 +67,6 @@
   "No Markdown preview open": "No Markdown preview open",
   "Open a Markdown document or run \"Open Preview in Side Panel\" to view it here.": "Open a Markdown document or run \"Open Preview in Side Panel\" to view it here.",
   "Markdown Preview Enhanced: the setting \"markdown-preview-enhanced.additionalLinkSchemes\" was refused ({list}), so no additional link scheme is approved. It takes scheme names without the colon, such as \"zotero\"; \"javascript\", \"file\" and the other reserved schemes cannot be approved.": "Markdown Preview Enhanced: the setting \"markdown-preview-enhanced.additionalLinkSchemes\" was refused ({list}), so no additional link scheme is approved. It takes scheme names without the colon, such as \"zotero\"; \"javascript\", \"file\" and the other reserved schemes cannot be approved.",
-  "Markdown Preview Enhanced: no application opened the link {href}. Is an application registered for the scheme \"{scheme}\"?": "Markdown Preview Enhanced: no application opened the link {href}. Is an application registered for the scheme \"{scheme}\"?"
+  "Markdown Preview Enhanced: no application opened the link {href}. Is an application registered for the scheme \"{scheme}\"?": "Markdown Preview Enhanced: no application opened the link {href}. Is an application registered for the scheme \"{scheme}\"?",
+  "Presentation decks cannot be displayed as an inline diff; showing the modified preview instead.": "Presentation decks cannot be displayed as an inline diff; showing the modified preview instead."
 }

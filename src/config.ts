@@ -31,6 +31,7 @@ type VSCodeMPEConfigKey =
   | 'automaticallyShowPreviewInSidePanel'
   | 'automaticallyShowPreviewOfMarkdownBeingEdited'
   | 'configPath'
+  | 'enableDiffPreview'
   | 'enableImageLightbox'
   | 'enableMermaidZoom'
   | 'enablePreviewContextMenu'

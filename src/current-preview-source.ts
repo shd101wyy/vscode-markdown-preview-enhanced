@@ -15,16 +15,19 @@ export interface PreviewTabInputLike {
 }
 
 /**
- * Return the source for the only focused preview.
+ * Return the state for the only focused preview whose source is resolved.
  *
  * Multiple active previews are treated as ambiguous instead of guessing which
  * one the user intended. An active preview without a rendered source is also
  * unresolved.
  */
-export function resolveActivePreviewSource<TSource>(
-  states: Iterable<PreviewSourceState<TSource>>,
-): TSource | undefined {
-  let activeState: PreviewSourceState<TSource> | undefined;
+export function resolveActivePreviewState<
+  TSource,
+  TState extends PreviewSourceState<TSource>,
+>(
+  states: Iterable<TState>,
+): (TState & { readonly sourceUri: TSource }) | undefined {
+  let activeState: TState | undefined;
 
   for (const state of states) {
     if (!state.active) {
@@ -36,7 +39,19 @@ export function resolveActivePreviewSource<TSource>(
     activeState = state;
   }
 
-  return activeState?.sourceUri;
+  if (!activeState || activeState.sourceUri === undefined) {
+    return undefined;
+  }
+  return activeState as TState & { readonly sourceUri: TSource };
+}
+
+/**
+ * Return the source for the only focused preview.
+ */
+export function resolveActivePreviewSource<TSource>(
+  states: Iterable<PreviewSourceState<TSource>>,
+): TSource | undefined {
+  return resolveActivePreviewState(states)?.sourceUri;
 }
 
 /**
