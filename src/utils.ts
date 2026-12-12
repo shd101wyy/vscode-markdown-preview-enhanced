@@ -21,6 +21,19 @@ function formatPathIfNecessary(pathString: string) {
 }
 */
 
+function isPathWithinDirectory(
+  candidatePath: string,
+  directoryPath: string,
+): boolean {
+  const normalize = (value: string) => {
+    const normalized = value.replace(/\\/g, '/').replace(/\/+$/, '');
+    return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+  };
+  const candidate = normalize(candidatePath);
+  const directory = normalize(directoryPath);
+  return candidate === directory || candidate.startsWith(`${directory}/`);
+}
+
 /**
  * Get the workspace folder uri of the given uri
  * @param uri
@@ -33,11 +46,17 @@ export function getWorkspaceFolderUri(uri: vscode.Uri) {
 
   const workspaces = vscode.workspace.workspaceFolders;
   if (workspaces) {
-    for (let i = 0; i < workspaces.length; i++) {
-      const workspace = workspaces[i];
-      if (uri.fsPath.startsWith(workspace.uri.fsPath)) {
-        return workspace.uri;
+    let bestMatch: vscode.WorkspaceFolder | undefined;
+    for (const folder of workspaces) {
+      if (
+        isPathWithinDirectory(uri.fsPath, folder.uri.fsPath) &&
+        (!bestMatch || folder.uri.fsPath.length > bestMatch.uri.fsPath.length)
+      ) {
+        bestMatch = folder;
       }
+    }
+    if (bestMatch) {
+      return bestMatch.uri;
     }
   }
 
