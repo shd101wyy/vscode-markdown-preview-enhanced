@@ -240,6 +240,10 @@ const VSCODE_STUB_SOURCE = `
         get all() {
           return globalThis.__vscodeStubTabGroups ?? [];
         },
+        get activeTabGroup() {
+          const groups = globalThis.__vscodeStubTabGroups ?? [];
+          return groups.find((group) => group.isActive) ?? groups[0];
+        },
         onDidChangeTabs: (handler) => {
           recorder.tabChangeHandlers.push(handler);
           return disposable;
@@ -254,7 +258,9 @@ const VSCODE_STUB_SOURCE = `
       get isTrusted() {
         return globalThis.__vscodeStubIsTrusted !== false;
       },
-      textDocuments: [],
+      get textDocuments() {
+        return globalThis.__vscodeStubTextDocuments ?? [];
+      },
       getConfiguration: () => ({
         get: (section) => (globalThis.__vscodeStubConfiguration ?? {})[section],
         inspect: (section) => ({
@@ -490,6 +496,7 @@ globalThis.__vscodeStubConfigurationScopes = { global: {}, workspace: {} };
 globalThis.__vscodeStubIsTrusted = true;
 globalThis.__vscodeStubActiveTextEditor = undefined;
 globalThis.__vscodeStubVisibleTextEditors = [];
+globalThis.__vscodeStubTextDocuments = [];
 globalThis.__vscodeStubTabGroups = [];
 globalThis.__vscodeStubOpenTextDocument = undefined;
 globalThis.__vscodeStubExecuteCommand = undefined;
@@ -568,6 +575,9 @@ module.exports = {
   },
   setVisibleTextEditors(editors) {
     globalThis.__vscodeStubVisibleTextEditors = editors;
+  },
+  setTextDocuments(documents) {
+    globalThis.__vscodeStubTextDocuments = documents;
   },
   setTabGroups(groups) {
     globalThis.__vscodeStubTabGroups = groups;

@@ -11,6 +11,7 @@ import {
   PreviewColorScheme,
   getMPEConfig,
 } from './config';
+import { isBackingFileUri } from './diff-preview';
 import {
   OWNED_EDITOR_ASSOCIATIONS_KEY,
   computeEditorAssociations,
@@ -617,6 +618,9 @@ class NotebooksManager {
     uri: vscode.Uri,
     forceRefreshingNotes: boolean = false,
   ): Promise<boolean> {
+    if (!isBackingFileUri(uri) && !vscode.workspace.workspaceFolders?.length) {
+      return false;
+    }
     // Same resolution that created the notebook inside getNotebook.
     if (notebookIndexingRefusalReason(getWorkspaceFolderUri(uri).fsPath)) {
       return false;
