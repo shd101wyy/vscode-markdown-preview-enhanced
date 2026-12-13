@@ -368,9 +368,10 @@ class NotebooksManager {
       try {
         // Global config always lives on the same machine where the extension
         // host runs, regardless of whether the workspace is on a remote host
-        // (WSL/SSH). Using notebook.fs here would inherit the workspace's
-        // authority and misroute the URI (e.g. file://wsl.localhost/C:/...),
-        // which silently drops the user's ~/.crossnote customizations.
+        // (WSL/SSH). notebook.fs keeps a Windows drive path local, but it
+        // gives other paths the workspace's scheme and authority (e.g. a
+        // POSIX ~/.local/state/crossnote, or a remote/virtual workspace),
+        // which would silently drop the user's customizations.
         const localFs = wrapVSCodeFSAsApi('file', '');
         globalConfig = await loadConfigsInDirectory(
           globalConfigPath,

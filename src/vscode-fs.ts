@@ -10,6 +10,16 @@ function getUri(
   // UNC paths (\\server\share\...) into proper URI authority + path.
   // We use its path decomposition and overlay our scheme and authority.
   const uri = vscode.Uri.file(filePath);
+  // A Windows drive path (`C:\...`) is always on the local machine, so it
+  // must not take the workspace's authority: in a workspace opened over UNC
+  // (`\\wsl.localhost\...`) the extension's own styles, read for an HTML
+  // export, would become `file://wsl.localhost/c:/...`, fail to load, and the
+  // export would ship without its theme. Other paths keep taking the
+  // workspace's authority as before; in particular a UNC path that names
+  // another server is not sent to that server.
+  if (scheme === 'file' && /^\/[a-zA-Z]:/.test(uri.path)) {
+    return vscode.Uri.from({ scheme, authority: '', path: uri.path });
+  }
   return vscode.Uri.from({ scheme, authority, path: uri.path });
 }
 
