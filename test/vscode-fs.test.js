@@ -112,4 +112,14 @@ suite('notebook filesystem URIs', function () {
       'vscode-remote://ssh-remote+box/home/me/a.md',
     );
   });
+
+  test('a drive path in a remote workspace keeps its scheme and authority', async function () {
+    // A Windows machine reached over Remote-SSH: its drive is the remote
+    // host's, not the local one, so the drive path is not made local.
+    const fsApi = bundle.wrapVSCodeFSAsApi('vscode-remote', 'ssh-remote+box');
+    assert.strictEqual(
+      await uriReadFor(fsApi, 'C:\\Users\\me\\a.md'),
+      'vscode-remote://ssh-remote+box/c:/Users/me/a.md',
+    );
+  });
 });
