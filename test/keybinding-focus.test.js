@@ -20,7 +20,7 @@ const keybindings = JSON.parse(
 suite('keybinding when clauses', () => {
   test('every default keybinding requires the focus of an editor', () => {
     for (const { command, when } of keybindings) {
-      assert.match(when, /^editorFocus && /, command);
+      assert.match(String(when), /^editorFocus && /, command);
     }
   });
 });
