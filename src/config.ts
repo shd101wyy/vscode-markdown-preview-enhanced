@@ -32,6 +32,7 @@ type VSCodeMPEConfigKey =
   | 'automaticallyShowPreviewOfMarkdownBeingEdited'
   | 'configPath'
   | 'enableImageLightbox'
+  | 'enableMermaidZoom'
   | 'enablePreviewContextMenu'
   | 'enablePreviewScripts'
   | 'exportColorScheme'
@@ -143,6 +144,11 @@ export class MarkdownPreviewEnhancedConfig implements NotebookConfig {
    * crossnote's `NotebookConfig` (read by the webview).
    */
   public readonly enablePreviewContextMenuAnimation: boolean;
+  /**
+   * Whether clicking a Mermaid diagram opens it in a zoomable overlay, in the
+   * preview and in HTML exports. crossnote loads the script for both.
+   */
+  public readonly enableMermaidZoom: boolean;
   public readonly wikiLinkTargetFileExtension: string;
   public readonly wikiLinkTargetFileNameChangeCase: WikiLinkTargetFileNameChangeCase;
   public readonly wikiLinkResolution: WikiLinkResolution;
@@ -349,6 +355,7 @@ export class MarkdownPreviewEnhancedConfig implements NotebookConfig {
       getMPEConfig<boolean>('enablePreviewContextMenu') ?? true;
     this.enablePreviewContextMenuAnimation =
       getMPEConfig<boolean>('enablePreviewContextMenuAnimation') ?? true;
+    this.enableMermaidZoom = getMPEConfig<boolean>('enableMermaidZoom') ?? true;
     this.wikiLinkTargetFileExtension =
       getMPEConfig<string>('wikiLinkTargetFileExtension') ??
       defaultConfig.wikiLinkTargetFileExtension;
