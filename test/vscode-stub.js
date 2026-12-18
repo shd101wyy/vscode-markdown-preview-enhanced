@@ -285,18 +285,32 @@ const VSCODE_STUB_SOURCE = `
       registerTextDocumentContentProvider: () => disposable,
       createFileSystemWatcher: () => ({ onDidCreate: event, onDidChange: event, onDidDelete: event, dispose: noop }),
       findFiles: async () => [],
+      // The file system of the workspace. A test gives one of its own with
+      // setWorkspaceFs (see diskFileSystem below); the defaults answer, and
+      // write nothing.
       fs: {
-        readFile: async (uri) =>
-          globalThis.__vscodeStubFsReadFile
+        readFile: async (uri) => {
+          const own = globalThis.__vscodeStubWorkspaceFs;
+          if (own) return own.readFile(uri);
+          return globalThis.__vscodeStubFsReadFile
             ? globalThis.__vscodeStubFsReadFile(uri)
-            : new Uint8Array(),
-        writeFile: async () => {},
-        stat: async (uri) =>
-          globalThis.__vscodeStubFsStat
+            : new Uint8Array();
+        },
+        writeFile: async (uri, data) => {
+          const own = globalThis.__vscodeStubWorkspaceFs;
+          if (own) return own.writeFile(uri, data);
+        },
+        stat: async (uri) => {
+          const own = globalThis.__vscodeStubWorkspaceFs;
+          if (own) return own.stat(uri);
+          return globalThis.__vscodeStubFsStat
             ? globalThis.__vscodeStubFsStat(uri)
-            : ({}),
+            : {};
+        },
         createDirectory: async (uri) => {
           recorder.createdDirectories.push(uri.path);
+          const own = globalThis.__vscodeStubWorkspaceFs;
+          if (own) return own.createDirectory(uri);
         },
       },
       onDidChangeConfiguration: (handler) => {
@@ -571,6 +585,34 @@ module.exports = {
   },
   setWorkspaceFolders(folders) {
     globalThis.__vscodeStubWorkspaceFolders = folders;
+  },
+  /** The file system of the workspace for a test: the disk, behind what VS Code answers. */
+  setWorkspaceFs(implementation) {
+    globalThis.__vscodeStubWorkspaceFs = implementation;
+  },
+  /**
+   * The file system of the workspace on the disk, with `FileNotFound` as
+   * VS Code reports a file that is not there.
+   */
+  diskFileSystem() {
+    const fs = require('fs');
+    const pathOf = (uri) => (typeof uri === 'string' ? uri : uri.fsPath);
+    return {
+      readFile: (uri) => fs.promises.readFile(pathOf(uri)),
+      writeFile: (uri, data) => fs.promises.writeFile(pathOf(uri), data),
+      stat: async (uri) => {
+        try {
+          return await fs.promises.stat(pathOf(uri));
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+          throw Object.assign(new Error('FileNotFound'), {
+            code: 'FileNotFound',
+          });
+        }
+      },
+      createDirectory: (uri) =>
+        fs.promises.mkdir(pathOf(uri), { recursive: true }),
+    };
   },
   setRelativePathResolver(fn) {
     globalThis.__vscodeStubRelativePath = fn;

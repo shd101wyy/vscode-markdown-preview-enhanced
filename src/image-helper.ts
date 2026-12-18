@@ -1,7 +1,5 @@
 import { utility } from 'crossnote';
-import * as fs from 'fs';
 import * as path from 'path';
-import { pipeline } from 'stream';
 import * as vscode from 'vscode';
 import { getMPEConfig } from './config';
 import { getWorkspaceFolderUri, isMarkdownFile, isSameUri } from './utils';
@@ -15,117 +13,127 @@ export function stripImageExtension(fileName: string): string {
   return lastDotOffset > 0 ? fileName.slice(0, lastDotOffset) : fileName;
 }
 
+/** An image the preview hands over: its name and its bytes. */
+export interface ImageFile {
+  name: string;
+  data: ArrayBuffer;
+}
+
+/** Whether a file is there; `FileNotFound` of the file system of VS Code says it is not. */
+async function fileExists(uri: vscode.Uri): Promise<boolean> {
+  try {
+    await vscode.workspace.fs.stat(uri);
+    return true;
+  } catch (error) {
+    if ((error as vscode.FileSystemError).code === 'FileNotFound') {
+      return false;
+    }
+    throw error;
+  }
+}
+
+// One paste at a time. The preview hands the files of one drop over as so
+// many messages, whose commands run at the same time, and VS Code refuses an
+// edit that was made against a version of the document that another edit has
+// left behind: the second link would be lost. A paste that fails does not
+// hold back the one after it.
+let pasting: Promise<unknown> = Promise.resolve();
+
+export function pasteImageFile(
+  sourceUri: string,
+  image: ImageFile,
+): Promise<void> {
+  const paste = pasting.then(() => writeImage(sourceUri, image));
+  pasting = paste.catch(() => undefined);
+  return paste;
+}
+
 /**
- * Copy ans paste image at imageFilePath to config.imageForlderPath.
- * Then insert markdown image url to markdown file.
- * @param uri
- * @param imageFilePath
+ * Write an image the preview hands over into the folder `imageFolderPath`
+ * names, then insert its markdown link into the note.
+ *
+ * The file goes through the file system of VS Code, by URIs, so that it is
+ * written where the note is: on the desktop, in VS Code for the Web, and in a
+ * window on another machine. The preview sends the bytes — a webview is given
+ * no path for a file of its page.
  */
-export function pasteImageFile(sourceUri: string, imageFilePath: string) {
+async function writeImage(sourceUri: string, image: ImageFile): Promise<void> {
   const uri = vscode.Uri.parse(sourceUri);
 
   const imageFolderPath =
     vscode.workspace
       .getConfiguration('markdown-preview-enhanced')
       .get<string>('imageFolderPath') ?? '';
-  let imageFileName = path.basename(imageFilePath);
-  const projectDirectoryPath = getWorkspaceFolderUri(uri).fsPath;
-  if (!projectDirectoryPath) {
-    return vscode.window.showErrorMessage(
+  let imageFileName = path.posix.basename(image.name);
+  const folder = getWorkspaceFolderUri(uri);
+  if (!folder) {
+    await vscode.window.showErrorMessage(
       vscode.l10n.t('Cannot find workspace'),
     );
+    return;
   }
 
-  let assetDirectoryPath: string;
-  let description: string;
-  if (imageFolderPath[0] === '/') {
-    assetDirectoryPath = path.resolve(
-      projectDirectoryPath,
-      '.' + imageFolderPath,
-    );
-  } else {
-    assetDirectoryPath = path.resolve(
-      path.dirname(uri.fsPath),
-      imageFolderPath,
-    );
-  }
+  // The folder of the images: an absolute one in the folder of the
+  // workspace, a relative one next to the note.
+  const assetDirectory =
+    imageFolderPath[0] === '/'
+      ? vscode.Uri.joinPath(folder, imageFolderPath.slice(1))
+      : vscode.Uri.joinPath(
+          uri.with({ path: path.posix.dirname(uri.path) }),
+          imageFolderPath,
+        );
 
-  const destPath = path.resolve(
-    assetDirectoryPath,
-    path.basename(imageFilePath),
+  const editors = vscode.window.visibleTextEditors.filter(
+    (editor) =>
+      isMarkdownFile(editor.document) && isSameUri(editor.document.uri, uri),
   );
+  for (const editor of editors) {
+    try {
+      await vscode.workspace.fs.createDirectory(assetDirectory);
+      const description = stripImageExtension(imageFileName);
+      let copyTarget = vscode.Uri.joinPath(assetDirectory, imageFileName);
+      if (await fileExists(copyTarget)) {
+        // A file of that name is there: the image gets a name of its own.
+        const lastDotOffset = imageFileName.lastIndexOf('.');
+        const uid = '_' + Math.random().toString(36).substr(2, 9);
+        imageFileName =
+          lastDotOffset > 0
+            ? imageFileName.slice(0, lastDotOffset) +
+              uid +
+              imageFileName.slice(lastDotOffset)
+            : imageFileName + uid;
+        copyTarget = vscode.Uri.joinPath(assetDirectory, imageFileName);
+      }
+      await vscode.workspace.fs.writeFile(
+        copyTarget,
+        new Uint8Array(image.data),
+      );
 
-  vscode.window.visibleTextEditors
-    .filter(
-      (editor) =>
-        isMarkdownFile(editor.document) && isSameUri(editor.document.uri, uri),
-    )
-    .forEach((editor) => {
-      fs.mkdir(assetDirectoryPath, { recursive: true }, (mkdirError) => {
-        if (mkdirError) {
-          return vscode.window.showErrorMessage(mkdirError.toString());
-        }
-        fs.stat(destPath, (err, _stat) => {
-          let copyTarget: string;
-          if (err === null) {
-            // file existed
-            const lastDotOffset = imageFileName.lastIndexOf('.');
-            const uid = '_' + Math.random().toString(36).substr(2, 9);
+      vscode.window.showInformationMessage(
+        vscode.l10n.t('Image {name} has been copied to folder {folder}', {
+          name: imageFileName,
+          folder: assetDirectory.fsPath,
+        }),
+      );
 
-            description = stripImageExtension(imageFileName);
-            imageFileName =
-              lastDotOffset > 0
-                ? imageFileName.slice(0, lastDotOffset) +
-                  uid +
-                  imageFileName.slice(lastDotOffset)
-                : imageFileName + uid;
+      let url = `${imageFolderPath}/${imageFileName}`;
+      if (url.indexOf(' ') >= 0) {
+        url = url.replace(/ /g, '%20');
+      }
 
-            copyTarget = path.resolve(assetDirectoryPath, imageFileName);
-          } else if (err.code === 'ENOENT') {
-            // file doesn't exist
-            copyTarget = destPath;
-            description = stripImageExtension(imageFileName);
-          } else {
-            return vscode.window.showErrorMessage(err.toString());
-          }
-
-          // A bare .pipe() leaves a read/write stream error unhandled, which
-          // throws in the extension host and still inserts a link to an image
-          // that was never copied. pipeline() reports it to the callback.
-          pipeline(
-            fs.createReadStream(imageFilePath),
-            fs.createWriteStream(copyTarget),
-            (copyError) => {
-              if (copyError) {
-                return vscode.window.showErrorMessage(copyError.toString());
-              }
-
-              vscode.window.showInformationMessage(
-                vscode.l10n.t(
-                  'Image {name} has been copied to folder {folder}',
-                  {
-                    name: imageFileName,
-                    folder: assetDirectoryPath,
-                  },
-                ),
-              );
-
-              let url = `${imageFolderPath}/${imageFileName}`;
-              if (url.indexOf(' ') >= 0) {
-                url = url.replace(/ /g, '%20');
-              }
-
-              editor.edit((textEditorEdit) => {
-                textEditorEdit.insert(
-                  editor.selection.active,
-                  `![${description}](${url})`,
-                );
-              });
-            },
-          );
-        });
+      await editor.edit((textEditorEdit) => {
+        textEditorEdit.insert(
+          editor.selection.active,
+          `![${description}](${url})`,
+        );
       });
-    });
+    } catch (error) {
+      // A write that fails is told of, and no link to an image that was
+      // never written is inserted.
+      await vscode.window.showErrorMessage(String(error));
+      return;
+    }
+  }
 }
 
 function replaceHint(
