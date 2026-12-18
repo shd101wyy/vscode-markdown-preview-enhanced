@@ -509,10 +509,10 @@ suite('task checkboxes', function () {
   });
 
   test('agrees with crossnote on whether a marker is inside math', async function () {
-    // `isDollarMathSpan` in src/dollar-math-span.ts is a copy of crossnote's
-    // rule: crossnote's own parser is asked for each sample, so the two
-    // cannot drift apart unnoticed — a crossnote that decides differently
-    // (after a pin bump) fails here, and the copy is replaced by its export.
+    // `isDollarMathSpan` is crossnote's own (imported since crossnote
+    // 0.9.48). crossnote's parser is asked about each sample, so the scan's
+    // use of the rule — where it looks for the closer, what it takes for an
+    // escape — is held to what the page renders.
     const { Notebook } = require('crossnote');
     const notebookPath = fs.mkdtempSync(
       path.join(os.tmpdir(), 'mpe-task-checkbox-'),

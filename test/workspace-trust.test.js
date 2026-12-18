@@ -14,8 +14,8 @@
  * - script execution stays off, whoever turned the setting on;
  * - when trust is granted, the notebooks that are open learn of it, and the
  *   directory is applied;
- * - when trust is taken back, the notebooks are opened again, and a preview
- *   takes the notebook that is current;
+ * - when trust is taken back, the notebooks are opened again, a preview
+ *   takes the notebook that is current, and the crossnote server is stopped;
  * - a notebook whose opening failed is tried again when trust changes, and one
  *   whose opening spans a change of trust is begun again.
  *
@@ -25,6 +25,7 @@
 
 const assert = require('assert');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const esbuild = require('esbuild');
 const {
@@ -118,6 +119,7 @@ suite('a workspace that is not trusted', function () {
       stdin: {
         contents: [
           "export { initExtensionCommon } from './src/extension-common';",
+          "export {\n            startCrossnoteServer,\n            isCrossnoteServerRunning,\n          } from './src/crossnote-server';",
           "export { PreviewProvider } from './src/preview-provider';",
           "export { default as NotebooksManager } from './src/notebooks-manager';",
           "export { Uri } from 'vscode';",
@@ -291,6 +293,77 @@ suite('a workspace that is not trusted', function () {
       recorder.notebookInits[recorder.notebookInits.length - 1].trusted,
       false,
     );
+  });
+
+  test('when trust is taken back, a server that runs is stopped by the change of editor that follows', async function () {
+    // It was started for a workspace the user vouched for, and reads what is
+    // in it: it must not keep serving one they no longer vouch for. The
+    // workspace was trusted again before, as the event of the grant says.
+    grantHandler();
+    await settle();
+    const extensionDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mpe-server-'));
+    fs.mkdirSync(path.join(extensionDir, 'out', 'native'), { recursive: true });
+    fs.writeFileSync(
+      path.join(extensionDir, 'out', 'native', 'crossnote-serve.js'),
+      '',
+    );
+    try {
+      await bundle.startCrossnoteServer({
+        subscriptions: [],
+        extensionPath: extensionDir,
+      });
+      assert.strictEqual(bundle.isCrossnoteServerRunning(), true);
+      const child = recorder.spawns[recorder.spawns.length - 1];
+
+      setWorkspaceTrusted(false);
+      recorder.activeEditorHandlers.forEach((handler) => handler());
+      // The notebooks are told of the change first, and the server with them:
+      // a step later.
+      await settle();
+
+      assert.strictEqual(child.killed, true);
+      assert.strictEqual(bundle.isCrossnoteServerRunning(), false);
+    } finally {
+      fs.rmSync(extensionDir, { recursive: true, force: true });
+    }
+  });
+
+  test('when trust is taken back, a server that runs is stopped by whatever sees the change first', async function () {
+    // A preview renders, or a notebook is used, before the active editor
+    // changes. That use brings the notebooks in line with the trust of now
+    // (`syncTrust`), and the server goes with them: the change of editor that
+    // follows finds no change left to notice, and must not be the only place
+    // the server is stopped.
+    grantHandler();
+    await settle();
+    const extensionDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mpe-server-'));
+    fs.mkdirSync(path.join(extensionDir, 'out', 'native'), { recursive: true });
+    fs.writeFileSync(
+      path.join(extensionDir, 'out', 'native', 'crossnote-serve.js'),
+      '',
+    );
+    try {
+      await bundle.startCrossnoteServer({
+        subscriptions: [],
+        extensionPath: extensionDir,
+      });
+      assert.strictEqual(bundle.isCrossnoteServerRunning(), true);
+      const child = recorder.spawns[recorder.spawns.length - 1];
+
+      setWorkspaceTrusted(false);
+      bundle.PreviewProvider.notebooksManager.syncTrust();
+      assert.strictEqual(
+        child.killed,
+        true,
+        'stopped as soon as the change is seen',
+      );
+      assert.strictEqual(bundle.isCrossnoteServerRunning(), false);
+
+      recorder.activeEditorHandlers.forEach((handler) => handler());
+      assert.strictEqual(bundle.isCrossnoteServerRunning(), false);
+    } finally {
+      fs.rmSync(extensionDir, { recursive: true, force: true });
+    }
   });
 
   test('tells the notebooks that are open when trust is granted', async function () {

@@ -52,10 +52,23 @@ async function showRunningMessage(): Promise<void> {
  * The server runs in its own process on purpose: crossnote's serve server
  * mutates process-global state (build directory, the addFileProtocol
  * mapper) that the extension host's own previews rely on.
+ *
+ * It is not started in a workspace that is not trusted: the server reads the
+ * workspace's `.crossnote` directory as it would for one the user vouches
+ * for, and serves the folder over HTTP.
  */
 export async function startCrossnoteServer(
   context: vscode.ExtensionContext,
 ): Promise<void> {
+  if (!vscode.workspace.isTrusted) {
+    vscode.window.showWarningMessage(
+      vscode.l10n.t(
+        'The crossnote server is not started in a workspace that is not trusted. Trust the workspace, then start it again.',
+      ),
+    );
+    return;
+  }
+
   if (isCrossnoteServerRunning()) {
     await showRunningMessage();
     return;

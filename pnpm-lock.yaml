@@ -24,8 +24,8 @@ importers:
         specifier: ^0.4.0
         version: 0.4.1
       crossnote:
-        specifier: 0.9.47
-        version: 0.9.47
+        specifier: 0.9.50
+        version: 0.9.50
       crypto-js:
         specifier: ^4.2.0
         version: 4.2.0
@@ -931,8 +931,8 @@ packages:
     resolution: {integrity: sha512-4hPADs0qUThFZkBK/crnfKKHg71qkRowfktBljH2UIxGHHTxIzt8g8fBiXItyCjxkuNy+zpYOdRMifQNv8+Yww==}
     engines: {node: '>=18.18'}
 
-  '@shd101wyy/markdown-yo@0.0.27':
-    resolution: {integrity: sha512-E2orFMCXC0q4s6BLAH4Qjnv2yI8rIrOlXwUXgTFxlv1FR/Qiany9N/c7gUAPrrQAbC4boN+sDC1L/G+/PTdDug==}
+  '@shd101wyy/markdown-yo@0.0.38':
+    resolution: {integrity: sha512-BDkoXGauJLaRd77KdR9ivMrPFft5nus1m64VSsXgQHlF2BloUFWtuyse7IyGNR8YiivywQn+AqE+oOBjyRK3+A==}
 
   '@smithy/core@3.33.3':
     resolution: {integrity: sha512-CsOeKq/9kA3y6VJHt+/+VTCtBaxJ4OTFpgrjIUhPpDIKxBci1k2bJaQASF2h/ELWrulGp+t97DZ0mevfAD8idg==}
@@ -1917,8 +1917,8 @@ packages:
     resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
     engines: {node: '>= 8'}
 
-  crossnote@0.9.47:
-    resolution: {integrity: sha512-yB0A+yFG/+greiS7Oglpb0h3YUDCgqVdq0ac8bWJ6mM7cfz+qWD58dAEuQFXh1TzqQ2PiWMic7ZlRJvZp4Ek9A==}
+  crossnote@0.9.50:
+    resolution: {integrity: sha512-GdUTZqYZkGreDQWRwI9p12EdsJ5OZv3Bey5iByzDPgXmsxdthH/CtqmjW1gzD64ymWkRKJkIZjzku99xZrxcMQ==}
     engines: {node: '>=18.17.0'}
     hasBin: true
 
@@ -6538,7 +6538,7 @@ snapshots:
 
   '@sanity/diff-match-patch@3.2.0': {}
 
-  '@shd101wyy/markdown-yo@0.0.27': {}
+  '@shd101wyy/markdown-yo@0.0.38': {}
 
   '@smithy/core@3.33.3':
     dependencies:
@@ -7654,7 +7654,7 @@ snapshots:
       shebang-command: 2.0.0
       which: 2.0.2
 
-  crossnote@0.9.47:
+  crossnote@0.9.50:
     dependencies:
       '@headlessui/react': 1.7.19(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@heroicons/react': 2.2.0(react@18.3.1)
@@ -7663,7 +7663,7 @@ snapshots:
       '@mdi/react': 1.6.1
       '@monaco-editor/react': 4.7.0(monaco-editor@0.55.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@sanity/diff-match-patch': 3.2.0
-      '@shd101wyy/markdown-yo': 0.0.27
+      '@shd101wyy/markdown-yo': 0.0.38
       '@ungap/structured-clone': 1.4.0
       '@viz-js/viz': 3.29.0
       async-mutex: 0.4.1

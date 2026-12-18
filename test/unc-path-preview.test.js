@@ -17,6 +17,8 @@ const {
   setOpenTextDocumentResolver,
   setFileReader,
   setUploadedImageUrl,
+  setWorkspaceFs,
+  diskFileSystem,
 } = require('./vscode-stub');
 
 /**
@@ -244,36 +246,39 @@ suite('preview of a file on a network share', function () {
   test('pastes an image into the editor of the file', async function () {
     const { editor } = openDocument('\\\\NAS01\\docs\\a.md', '# Title\n');
     await openPreviewToTheSide();
-    const image = path.join(root, 'diagram.png');
-    fs.writeFileSync(image, 'png-bytes');
     // An absolute folder is resolved against the workspace folder, which
     // is a real directory here; a relative one against the document's own
-    // directory, which is not.
+    // directory, which is not. The image comes as its bytes.
     setConfiguration({
       previewMode: 'Single Preview',
       imageFolderPath: '/assets',
     });
+    // The image goes through the file system of the workspace: the disk, here.
+    setWorkspaceFs(diskFileSystem());
+    try {
+      await runCommand(
+        '_crossnote.pasteImageFile',
+        sourceUriGivenToTheWebview,
+        {
+          name: 'diagram.png',
+          data: new TextEncoder().encode('png-bytes').buffer,
+        },
+      );
 
-    await runCommand(
-      '_crossnote.pasteImageFile',
-      sourceUriGivenToTheWebview,
-      image,
-    );
-    await waitFor(
-      () => editor.edits.length > 0,
-      'the image link was never inserted',
-    );
-    const copied = path.join(root, 'assets', 'diagram.png');
-    await waitFor(
-      () =>
-        fs.existsSync(copied) &&
-        fs.readFileSync(copied).toString() === 'png-bytes',
-      'the image was never copied next to the document',
-    );
-
-    assert.deepStrictEqual(editor.edits, [
-      { insert: '![diagram](/assets/diagram.png)' },
-    ]);
+      const copied = path.join(root, 'assets', 'diagram.png');
+      await waitFor(
+        () =>
+          fs.existsSync(copied) &&
+          fs.readFileSync(copied).toString() === 'png-bytes',
+        'the image was never copied next to the document',
+      );
+      assert.deepStrictEqual(editor.edits, [
+        { insert: '![diagram](/assets/diagram.png)' },
+      ]);
+    } finally {
+      // The other tests of this file answer the file system themselves.
+      setWorkspaceFs(null);
+    }
   });
 
   test('uploads an image and inserts its link into the editor of the file', async function () {

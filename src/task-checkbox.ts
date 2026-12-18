@@ -30,9 +30,11 @@
  * where markdown-it begins a block, at a blank line or at a fence.
  */
 
-import type { Notebook, NotebookConfig } from 'crossnote';
-
-import { isDollarMathSpan } from './dollar-math-span';
+import {
+  isDollarMathSpan,
+  type Notebook,
+  type NotebookConfig,
+} from 'crossnote';
 
 const TASK_MARKER = /^[ xX]$/;
 

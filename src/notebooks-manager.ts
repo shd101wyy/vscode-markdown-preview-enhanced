@@ -11,6 +11,7 @@ import {
   PreviewColorScheme,
   getMPEConfig,
 } from './config';
+import { disposeCrossnoteServer } from './crossnote-server';
 import { isBackingFileUri } from './diff-preview';
 import {
   OWNED_EDITOR_ASSOCIATIONS_KEY,
@@ -314,7 +315,11 @@ class NotebooksManager {
    * keeps the notebook it took when it was made — takes the one that is
    * current. Asked at every use of a notebook, whenever the active editor
    * changes, and before a preview renders. Returns whether trust had been
-   * taken back.
+   * taken back. The crossnote server is stopped there too: it was started
+   * for a workspace the user vouched for, and serves what is in it. It is
+   * stopped by whatever sees the change first — a use of a notebook, a
+   * render, a change of the active editor — as only that one can tell that
+   * a change there was.
    *
    * Only the grant has an event, and neither change reloads the window
    * (checked in 1.149). VS Code stops and starts the extension hosts when
@@ -339,6 +344,7 @@ class NotebooksManager {
       getAllPreviewProviders().forEach((provider) =>
         provider.forgetItsNotebook(),
       );
+      disposeCrossnoteServer();
     }
     getAllPreviewProviders().forEach((provider) =>
       provider.takeTheCurrentNotebook(),
