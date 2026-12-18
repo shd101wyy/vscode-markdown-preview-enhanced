@@ -14,7 +14,6 @@ import {
   resolveAutoPreviewRouting,
 } from './auto-preview-filter';
 import { PreviewColorScheme, getMPEConfig, updateMPEConfig } from './config';
-import { syncCrossnoteServerTrust } from './crossnote-server';
 import {
   formatPreviewSourcePath,
   isMpePreviewTabInput,
@@ -1514,7 +1513,6 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
       // them running is covered here, where the user is back in the editor.
       if (notebooksManager.trustChanged()) {
         notebooksManager.updateAllNotebooksConfig();
-        syncCrossnoteServerTrust();
       }
     }),
   );

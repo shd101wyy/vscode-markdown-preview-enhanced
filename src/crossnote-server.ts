@@ -210,16 +210,6 @@ function cleanup(): void {
   );
 }
 
-/**
- * Stop a running server once the user no longer vouches for the files of the
- * workspace: it was started for one they did (`startCrossnoteServer`).
- */
-export function syncCrossnoteServerTrust(): void {
-  if (!vscode.workspace.isTrusted) {
-    disposeCrossnoteServer();
-  }
-}
-
 /** Kill a running server when the extension deactivates. */
 export function disposeCrossnoteServer(): void {
   serverProcess?.kill();

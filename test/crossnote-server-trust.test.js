@@ -4,9 +4,10 @@
  * The crossnote server is a program of its own: it reads the `.crossnote`
  * directory of the workspace as it would for one the user vouches for, and
  * serves the folder over HTTP. In a workspace that is not trusted it is
- * therefore not started, and one that runs is stopped when trust is taken
- * back. The child it starts is a stand-in (`recorder.spawns`): nothing is
- * spawned.
+ * therefore not started. One that runs is stopped when trust is taken back,
+ * where the notebooks are brought in line with the trust of now
+ * (`NotebookManager.syncTrust`, in test/workspace-trust.test.js). The child
+ * it starts is a stand-in (`recorder.spawns`): nothing is spawned.
  */
 
 const assert = require('assert');
@@ -56,7 +57,7 @@ suite('the crossnote server in a workspace that is not trusted', function () {
     const result = await esbuild.build({
       stdin: {
         contents:
-          "export {\n            startCrossnoteServer,\n            syncCrossnoteServerTrust,\n            isCrossnoteServerRunning,\n            disposeCrossnoteServer,\n          } from './src/crossnote-server';\n",
+          "export {\n            startCrossnoteServer,\n            isCrossnoteServerRunning,\n            disposeCrossnoteServer,\n          } from './src/crossnote-server';\n",
         resolveDir: path.join(__dirname, '..'),
         loader: 'ts',
       },
@@ -127,17 +128,5 @@ suite('the crossnote server in a workspace that is not trusted', function () {
     }
     assert.strictEqual(children[0].args[2].env.ELECTRON_RUN_AS_NODE, '1');
     assert.strictEqual(recorder.warnings.length, 0);
-  });
-
-  test('is stopped when trust is taken back, and kept while it stands', async function () {
-    await bundle.startCrossnoteServer(makeExtensionContext());
-    assert.strictEqual(bundle.isCrossnoteServerRunning(), true);
-    bundle.syncCrossnoteServerTrust();
-    assert.strictEqual(children[0].killed, false);
-
-    setWorkspaceTrusted(false);
-    bundle.syncCrossnoteServerTrust();
-    assert.strictEqual(children[0].killed, true);
-    assert.strictEqual(bundle.isCrossnoteServerRunning(), false);
   });
 });

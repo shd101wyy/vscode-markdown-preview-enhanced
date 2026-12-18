@@ -317,8 +317,49 @@ suite('a workspace that is not trusted', function () {
 
       setWorkspaceTrusted(false);
       recorder.activeEditorHandlers.forEach((handler) => handler());
+      // The notebooks are told of the change first, and the server with them:
+      // a step later.
+      await settle();
 
       assert.strictEqual(child.killed, true);
+      assert.strictEqual(bundle.isCrossnoteServerRunning(), false);
+    } finally {
+      fs.rmSync(extensionDir, { recursive: true, force: true });
+    }
+  });
+
+  test('when trust is taken back, a server that runs is stopped by whatever sees the change first', async function () {
+    // A preview renders, or a notebook is used, before the active editor
+    // changes. That use brings the notebooks in line with the trust of now
+    // (`syncTrust`), and the server goes with them: the change of editor that
+    // follows finds no change left to notice, and must not be the only place
+    // the server is stopped.
+    grantHandler();
+    await settle();
+    const extensionDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mpe-server-'));
+    fs.mkdirSync(path.join(extensionDir, 'out', 'native'), { recursive: true });
+    fs.writeFileSync(
+      path.join(extensionDir, 'out', 'native', 'crossnote-serve.js'),
+      '',
+    );
+    try {
+      await bundle.startCrossnoteServer({
+        subscriptions: [],
+        extensionPath: extensionDir,
+      });
+      assert.strictEqual(bundle.isCrossnoteServerRunning(), true);
+      const child = recorder.spawns[recorder.spawns.length - 1];
+
+      setWorkspaceTrusted(false);
+      bundle.PreviewProvider.notebooksManager.syncTrust();
+      assert.strictEqual(
+        child.killed,
+        true,
+        'stopped as soon as the change is seen',
+      );
+      assert.strictEqual(bundle.isCrossnoteServerRunning(), false);
+
+      recorder.activeEditorHandlers.forEach((handler) => handler());
       assert.strictEqual(bundle.isCrossnoteServerRunning(), false);
     } finally {
       fs.rmSync(extensionDir, { recursive: true, force: true });
