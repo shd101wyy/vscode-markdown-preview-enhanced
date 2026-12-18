@@ -15,7 +15,7 @@ import {
   resolveActivePreviewSource,
 } from './current-preview-source';
 import { hashBlock, splitMarkdownBlocks } from './markdown-blocks';
-import { renderTaskCheckboxes } from './task-checkbox';
+import { mathDelimitersOf, renderTaskCheckboxes } from './task-checkbox';
 import NotebooksManager from './notebooks-manager';
 import {
   getCrossnoteVersion,
@@ -1320,8 +1320,9 @@ export class PreviewProvider {
 
   /**
    * Markdown actually sent to the preview renderer. Task markers become
-   * checkbox inputs. A translation is left alone: its offsets would not
-   * match the source document a click edits.
+   * checkbox inputs, outside the math the notebook renders. A translation
+   * is left alone: its offsets would not match the source document a click
+   * edits.
    */
   private previewMarkdown(sourceUri: Uri, markdown: string): string {
     const translation = this.translatedMarkdownOverrides.get(
@@ -1330,7 +1331,10 @@ export class PreviewProvider {
     if (translation !== undefined && markdown === translation) {
       return markdown;
     }
-    return renderTaskCheckboxes(markdown);
+    return renderTaskCheckboxes(
+      markdown,
+      mathDelimitersOf(this.notebook?.config),
+    );
   }
 
   public updateMarkdown(sourceUri: Uri, triggeredBySave?: boolean) {
