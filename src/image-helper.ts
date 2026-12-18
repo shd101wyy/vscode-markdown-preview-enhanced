@@ -64,7 +64,9 @@ async function writeImage(sourceUri: string, image: ImageFile): Promise<void> {
     vscode.workspace
       .getConfiguration('markdown-preview-enhanced')
       .get<string>('imageFolderPath') ?? '';
-  let imageFileName = path.posix.basename(image.name);
+  // The file's own name: a separator in what came names no file of the
+  // folder of the images (a backslash is one where Windows names a file).
+  let imageFileName = path.posix.basename(image.name.replace(/\\/g, '/'));
   const folder = getWorkspaceFolderUri(uri);
   if (!folder) {
     await vscode.window.showErrorMessage(

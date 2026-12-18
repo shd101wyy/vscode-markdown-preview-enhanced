@@ -217,6 +217,43 @@ suite('image helper', function () {
     );
   });
 
+  test('a name that carries a path is the name of the file alone', async function () {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mpe-img-'));
+    tempDirs.push(root);
+    setWorkspaceFs(diskFileSystem());
+    const { mdUri, inserted } = openNote(root, { imageFolderPath: 'assets' });
+
+    for (const name of [
+      '../up.png',
+      '..\\..\\back.png',
+      '/etc/passwd',
+      '..',
+      '.',
+    ]) {
+      await bundle.pasteImageFile(mdUri.toString(), {
+        name,
+        data: bytesOf('bytes'),
+      });
+    }
+
+    const files = fs.readdirSync(path.join(root, 'assets')).sort();
+    assert.ok(
+      files.includes('up.png') &&
+        files.includes('back.png') &&
+        files.includes('passwd'),
+      files,
+    );
+    assert.ok(
+      files.every((name) => !/[/\\]/.test(name)),
+      files,
+    );
+    assert.deepStrictEqual(fs.readdirSync(root).sort(), ['assets', 'note.md']);
+    assert.ok(
+      inserted.every((link) => /^!\[[^\]]*\]\(assets\/[^/\\]+\)$/.test(link)),
+      inserted,
+    );
+  });
+
   test('a file of that name already in the folder is kept, and the image gets a name of its own', async function () {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mpe-img-'));
     tempDirs.push(root);
