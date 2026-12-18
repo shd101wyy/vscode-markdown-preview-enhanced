@@ -30,6 +30,8 @@ const recorder = {
   loadConfigsCalls: [],
   /** Every directory `vscode.workspace.fs.createDirectory` was asked for. */
   createdDirectories: [],
+  /** Every child `child_process.spawn` was asked for (see the stub below). */
+  spawns: [],
   reset() {
     this.commands = new Map();
     this.executedCommands = [];
@@ -50,6 +52,7 @@ const recorder = {
     this.notebookInits = [];
     this.loadConfigsCalls = [];
     this.createdDirectories = [];
+    this.spawns = [];
     globalThis.__vscodeStubVersion = '1.107.0';
   },
 };
@@ -451,6 +454,10 @@ const CROSSNOTE_STUB_SOURCE = `
     },
     ImageUploader: {},
     getDefaultNotebookConfig: () => ({}),
+    // Two dollar signs are currency signs here, so that a scan over a stub
+    // notebook leaves a marker between them a checkbox. The rule itself is
+    // tested against crossnote's own parser in task-checkbox.test.js.
+    isDollarMathSpan: () => false,
     loadConfigsInDirectory: async (directoryPath, _fs, create) => {
       globalThis.__vscodeStubRecorder.loadConfigsCalls.push({ directoryPath, create });
       // What the directory holds, as a test says it does.
@@ -471,18 +478,56 @@ const CROSSNOTE_STUB_SOURCE = `
   };
 `;
 
-/** esbuild plugin that resolves `vscode` and `crossnote` to the stubs above. */
+/**
+ * `child_process` as a bundle sees it: nothing is spawned. A child answers
+ * nothing until it is killed, and is killed with its exit.
+ */
+const CHILD_PROCESS_STUB_SOURCE = `
+const noop = () => {};
+const recorder = globalThis.__vscodeStubRecorder;
+module.exports = {
+  spawn: (...args) => {
+    const handlers = {};
+    const child = {
+      args,
+      exitCode: null,
+      killed: false,
+      stdout: { on: noop },
+      stderr: { on: noop },
+      on(event, handler) {
+        handlers[event] = handler;
+      },
+      kill() {
+        this.killed = true;
+        handlers.exit?.(0);
+      },
+    };
+    recorder.spawns.push(child);
+    return child;
+  },
+};
+`;
+
+const STUB_SOURCES = {
+  vscode: VSCODE_STUB_SOURCE,
+  crossnote: CROSSNOTE_STUB_SOURCE,
+  child_process: CHILD_PROCESS_STUB_SOURCE,
+};
+
+/** esbuild plugin that resolves `vscode`, `crossnote` and `child_process` to the stubs above. */
 function stubPlugin() {
   return {
     name: 'vscode-crossnote-stub',
     setup(build) {
-      build.onResolve({ filter: /^(vscode|crossnote)$/ }, (args) => ({
-        path: args.path,
-        namespace: 'extension-stub',
-      }));
+      build.onResolve(
+        { filter: /^(vscode|crossnote|child_process)$/ },
+        (args) => ({
+          path: args.path,
+          namespace: 'extension-stub',
+        }),
+      );
       build.onLoad({ filter: /.*/, namespace: 'extension-stub' }, (args) => ({
-        contents:
-          args.path === 'vscode' ? VSCODE_STUB_SOURCE : CROSSNOTE_STUB_SOURCE,
+        contents: STUB_SOURCES[args.path],
         loader: 'js',
       }));
     },
