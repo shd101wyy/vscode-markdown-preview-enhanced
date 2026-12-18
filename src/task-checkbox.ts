@@ -16,8 +16,14 @@
  * line — where a paragraph ends is not visible from the line, and crossnote
  * closes one on a later line of the same paragraph. Two `$` that are
  * currency signs (`R$ 10`, `$HOME or $PATH`) are prose, and a marker
- * between them is still a checkbox.
+ * between them is still a checkbox. An opener that is written in the middle
+ * of a line, as an escaped bracket `\[` is, is closed within its paragraph:
+ * the scan leaves that math at a blank line, so one such opener cannot
+ * swallow the rest of the note. A notebook that renders no math has none
+ * to skip (`mathDelimitersOf`).
  */
+
+import type { NotebookConfig } from 'crossnote';
 
 import { isDollarMathSpan } from './dollar-math-span';
 
@@ -39,6 +45,8 @@ interface MathPair {
 interface ScanState {
   /** The closer of the math the scan is inside, or null outside math. */
   mathClose: string | null;
+  /** The math was opened inside a line, so a blank line ends it. */
+  mathBounded: boolean;
   inComment: boolean;
 }
 
@@ -47,10 +55,15 @@ interface Fence {
   len: number;
 }
 
+// What may stand before a block of math at the start of a line: spaces,
+// quote markers and list markers.
+const STARTS_LINE = /^(?:[ \t>]|[-*+]|\d{1,9}[.)])*$/;
+
 /**
  * The delimiter pairs to skip — a block pair before an inline one, as
  * crossnote's math rules try them — with crossnote's defaults for a config
- * that lists none.
+ * that lists none. A list that is not one is not read: the scan must not
+ * fail a preview over a malformed config.
  */
 function mathPairs(math: MathDelimiters): MathPair[] {
   const pair =
@@ -60,9 +73,11 @@ function mathPairs(math: MathDelimiters): MathPair[] {
       close,
       block,
     });
+  const list = (given: unknown, fallback: string[][]): string[][] =>
+    Array.isArray(given) ? given.filter(Array.isArray) : fallback;
   return [
-    ...(math.block ?? [['$$', '$$']]).map(pair(true)),
-    ...(math.inline ?? [['$', '$']]).map(pair(false)),
+    ...list(math.block, [['$$', '$$']]).map(pair(true)),
+    ...list(math.inline, [['$', '$']]).map(pair(false)),
   ].filter(({ open, close }) => open && close);
 }
 
@@ -80,6 +95,28 @@ function findCloser(line: string, from: number, close: string): number {
     }
   }
   return -1;
+}
+
+/**
+ * The math for `renderTaskCheckboxes` to skip: the delimiter pairs of a
+ * notebook's config, and none when the notebook renders no math
+ * (`mathRenderingOption: 'None'`) — there a marker is prose.
+ */
+export function mathDelimitersOf(
+  config?: Partial<
+    Pick<
+      NotebookConfig,
+      'mathRenderingOption' | 'mathBlockDelimiters' | 'mathInlineDelimiters'
+    >
+  >,
+): MathDelimiters {
+  if (config?.mathRenderingOption === 'None') {
+    return { block: [], inline: [] };
+  }
+  return {
+    block: config?.mathBlockDelimiters,
+    inline: config?.mathInlineDelimiters,
+  };
 }
 
 /**
@@ -102,7 +139,11 @@ export function renderTaskCheckboxes(
   let fence: Fence | null = null;
   let inFrontMatter = false;
   let frontDelim: string | null = null;
-  const state: ScanState = { mathClose: null, inComment: false };
+  const state: ScanState = {
+    mathClose: null,
+    mathBounded: false,
+    inComment: false,
+  };
 
   while (i <= markdown.length) {
     const nl = markdown.indexOf('\n', i);
@@ -136,6 +177,10 @@ export function renderTaskCheckboxes(
       out += line + newline;
     } else {
       const opened = openingFence(line);
+      // A blank line or a fence ends the paragraph an opener was written in.
+      if (state.mathBounded && (opened || !line.trim())) {
+        state.mathClose = null;
+      }
       if (opened) {
         fence = opened;
         out += line + newline;
@@ -251,6 +296,9 @@ function transformLine(
   state: ScanState,
   pairs: MathPair[],
 ): string {
+  // A pair whose closer is nowhere ahead on the line: no later opener of
+  // the pair finds one either, so the line is searched for it only once.
+  const exhausted = new Set<MathPair>();
   let out = '';
   let i = 0;
   while (i < line.length) {
@@ -305,8 +353,11 @@ function transformLine(
       continue;
     }
     const pair = pairs.find(({ open }) => line.startsWith(open, i));
-    if (pair && !isEscaped(line, i)) {
+    if (pair && !exhausted.has(pair) && !isEscaped(line, i)) {
       const closer = findCloser(line, i + pair.open.length, pair.close);
+      if (closer === -1) {
+        exhausted.add(pair);
+      }
       // Two `$` are a formula only as `isDollarMathSpan` reads them.
       const isMath =
         closer !== -1 &&
@@ -321,6 +372,7 @@ function transformLine(
       }
       if (closer === -1 && pair.block) {
         state.mathClose = pair.close;
+        state.mathBounded = !STARTS_LINE.test(line.slice(0, i));
         out += line.slice(i);
         break;
       }

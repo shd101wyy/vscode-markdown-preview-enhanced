@@ -14,7 +14,21 @@ const path = require('path');
 const fs = require('fs');
 const esbuild = require('esbuild');
 
+// The default math delimiters of the extension's settings (package.json),
+// which the notebook's config carries unless a config.js says otherwise.
+const MPE_MATH = {
+  block: [
+    ['$$', '$$'],
+    ['\\[', '\\]'],
+  ],
+  inline: [
+    ['$', '$'],
+    ['\\(', '\\)'],
+  ],
+};
+
 let renderTaskCheckboxes;
+let mathDelimitersOf;
 let toggleTaskCheckboxLine;
 let tmpFile;
 
@@ -44,6 +58,7 @@ suite('task checkboxes', function () {
     fs.writeFileSync(tmpFile, result.outputFiles[0].text);
     const loaded = require(tmpFile);
     renderTaskCheckboxes = loaded.renderTaskCheckboxes;
+    mathDelimitersOf = loaded.mathDelimitersOf;
     toggleTaskCheckboxLine = loaded.toggleTaskCheckboxLine;
   });
 
@@ -167,26 +182,31 @@ suite('task checkboxes', function () {
     );
   });
 
-  test('issue repro: a marker inside $…$ is not a checkbox (#2525)', function () {
-    const markdown = [
+  test('issue repro: no marker of the note is a checkbox (#2525)', function () {
+    // The note of the report: `$…$` on a line, `\[ … \]` over lines and on
+    // a line, and `$$ … $$` over lines.
+    const lines = [
       '$[x]$',
       '',
       '$\\mathbb E [x]$',
+      '',
+      '\\[',
+      '[x]',
+      '\\]',
+      '',
+      '\\[\\mathbb E [x]\\]',
       '',
       '$$',
       '[x]',
       '$$',
       '',
       'real [ ]',
-    ].join('\n');
-    const html = renderTaskCheckboxes(markdown);
-    // Before the fix the first two formulas read
-    // `$<input type="checkbox" … checked>$`.
-    assert.ok(html.includes('$[x]$\n'));
-    assert.ok(html.includes('$\\mathbb E [x]$\n'));
-    assert.ok(html.includes('$$\n[x]\n$$'));
+    ];
+    const html = renderTaskCheckboxes(lines.join('\n'), MPE_MATH);
+    // Before the fix every formula but the `$$` block held an `<input …>`.
+    assert.ok(html.startsWith(lines.slice(0, 13).join('\n')), html);
     assert.strictEqual(html.match(/<input/g).length, 1);
-    assert.ok(html.includes('data-source-line="9"'));
+    assert.ok(html.includes('data-source-line="15"'));
   });
 
   test('leaves inline math on a line alone and checks the markers around it', function () {
@@ -195,19 +215,26 @@ suite('task checkboxes', function () {
       '$x + [ ]$',
       '$a\\$[x]b$',
       '$$a + [x]$$ done',
+      '\\( [ ] \\)',
     ]) {
-      assert.strictEqual(renderTaskCheckboxes(formula), formula, formula);
+      assert.strictEqual(
+        renderTaskCheckboxes(formula, MPE_MATH),
+        formula,
+        formula,
+      );
     }
     const line = '[x] $a+b$ [ ]';
     const html = renderTaskCheckboxes(line);
     assert.ok(html.includes('$a+b$'));
     assert.ok(inputAt(html, 0).includes(' checked'));
     assert.ok(inputAt(html, line.lastIndexOf('[ ]')));
+    const after = '\\(a+b\\) [x]';
+    assert.ok(inputAt(renderTaskCheckboxes(after, MPE_MATH), 8));
   });
 
   test('still checks a marker between currency dollar signs', function () {
     const row = '| Burger | $5 [x] | Pizza | $8 [ ] |';
-    const html = renderTaskCheckboxes(row);
+    const html = renderTaskCheckboxes(row, MPE_MATH);
     assert.ok(inputAt(html, row.indexOf('[x]')).includes(' checked'));
     assert.ok(inputAt(html, row.indexOf('[ ]')));
     for (const prose of [
@@ -219,7 +246,7 @@ suite('task checkboxes', function () {
       'cm$^{-3}$ [ ]',
       '\\$[x]\\$',
     ]) {
-      const output = renderTaskCheckboxes(prose);
+      const output = renderTaskCheckboxes(prose, MPE_MATH);
       assert.strictEqual(
         output.match(/<input/g).length,
         1,
@@ -230,34 +257,96 @@ suite('task checkboxes', function () {
   });
 
   test('follows the math delimiters of the notebook config', function () {
-    const math = {
-      block: [
-        ['$$', '$$'],
-        ['\\[', '\\]'],
-      ],
-      inline: [
-        ['$', '$'],
-        ['\\(', '\\)'],
-      ],
+    // With crossnote's own defaults (`$…$` and `$$…$$` alone) the pairs of
+    // the extension's settings are prose, and their markers are checked.
+    const plain = renderTaskCheckboxes('\\( [ ] \\)\n\n\\[ [x] \\]');
+    assert.strictEqual(plain.match(/<input/g).length, 2);
+    // A pair of the config's own.
+    const custom = { inline: [['<<', '>>']] };
+    const line = '<< [ ] >> [x]';
+    assert.ok(
+      renderTaskCheckboxes(line, custom).endsWith(
+        `<input type="checkbox" class="task-list-item-checkbox mpe-task-checkbox" data-source-line="1" data-checkbox-offset="${line.indexOf('[x]')}" data-task-state="x" checked>`,
+      ),
+    );
+  });
+
+  test('a config of delimiters that is not a list is not read', function () {
+    assert.strictEqual(
+      renderTaskCheckboxes('$[x]$', { block: '$$', inline: 5 }),
+      '$[x]$',
+    );
+    assert.ok(
+      renderTaskCheckboxes('$$[x]$$', {
+        block: [['$$'], '$$'],
+        inline: [],
+      }).includes('<input'),
+    );
+  });
+
+  test('an opener written inside a line does not swallow the rest of the note', function () {
+    // `\[` is also how prose escapes a bracket. crossnote closes such an
+    // opener within its paragraph; at the start of a line it opens a block
+    // that runs to its closer, wherever that is.
+    const stray = ['use \\[ to escape', '', 'done [x]', '', 'later [ ]'];
+    assert.strictEqual(
+      renderTaskCheckboxes(stray.join('\n'), MPE_MATH).match(/<input/g).length,
+      2,
+    );
+    const block = ['\\[', 'a + b', '', '[x] + c', '\\]', 'after [ ]'];
+    const kept = renderTaskCheckboxes(block.join('\n'), MPE_MATH);
+    assert.ok(kept.startsWith('\\[\na + b\n\n[x] + c\n\\]'), kept);
+    assert.strictEqual(kept.match(/<input/g).length, 1);
+    // Inside its paragraph the math still runs over the lines …
+    assert.strictEqual(
+      renderTaskCheckboxes('text $$x\n+ [x]$$\n[y] [ ]').match(/<input/g)
+        .length,
+      1,
+    );
+    // … and a fence ends the paragraph.
+    const fenced = ['text $$x', '```', 'code', '```', 'after [ ]'];
+    assert.ok(
+      inputAt(renderTaskCheckboxes(fenced.join('\n')), 6).includes(
+        'data-source-line="5"',
+      ),
+    );
+  });
+
+  test('a line of openers that have no closer is scanned once', function () {
+    // Every `\(` would search the rest of the line for `\)`: quadratic, and
+    // seconds of the extension host on a long line.
+    const line = '\\('.repeat(30000) + ' [x]';
+    const started = Date.now();
+    const html = renderTaskCheckboxes(line, MPE_MATH);
+    assert.ok(inputAt(html, line.indexOf('[x]')).includes(' checked'));
+    assert.ok(Date.now() - started < 2000, `${Date.now() - started} ms`);
+  });
+
+  test('no math is skipped when the notebook renders none', function () {
+    const config = {
+      mathRenderingOption: 'None',
+      mathBlockDelimiters: MPE_MATH.block,
+      mathInlineDelimiters: MPE_MATH.inline,
     };
-    const lines = [
-      '\\[',
-      '\\mathbb E [x]',
-      '\\]',
-      '',
-      '\\( [ ] \\)',
-      '',
-      'done [x]',
-    ];
-    const markdown = lines.join('\n');
-    const html = renderTaskCheckboxes(markdown, math);
-    assert.ok(html.startsWith(lines.slice(0, 6).join('\n')), html);
-    assert.ok(inputAt(html, 5).includes('data-source-line="7"'));
-    // Without them on the list they are prose, and the markers are checked.
-    const plain = renderTaskCheckboxes(markdown);
-    assert.ok(plain.includes('\\[\n\\mathbb E <input'), plain);
-    assert.ok(plain.includes('\\( <input'), plain);
-    assert.strictEqual(plain.match(/<input/g).length, 3);
+    assert.ok(
+      renderTaskCheckboxes('$$\n[ ]\n$$', mathDelimitersOf(config)).includes(
+        '<input',
+      ),
+    );
+    const katex = { ...config, mathRenderingOption: 'KaTeX' };
+    assert.strictEqual(
+      renderTaskCheckboxes('$$\n[ ]\n$$', mathDelimitersOf(katex)),
+      '$$\n[ ]\n$$',
+    );
+    assert.strictEqual(
+      renderTaskCheckboxes('\\( [x] \\)', mathDelimitersOf(katex)),
+      '\\( [x] \\)',
+    );
+    // No notebook yet: crossnote's own defaults.
+    assert.strictEqual(
+      renderTaskCheckboxes('$[x]$', mathDelimitersOf(undefined)),
+      '$[x]$',
+    );
   });
 
   test('agrees with crossnote on whether a marker is inside math', async function () {
@@ -270,7 +359,13 @@ suite('task checkboxes', function () {
       path.join(os.tmpdir(), 'mpe-task-checkbox-'),
     );
     try {
-      const notebook = await Notebook.init({ notebookPath, config: {} });
+      const notebook = await Notebook.init({
+        notebookPath,
+        config: {
+          mathBlockDelimiters: MPE_MATH.block,
+          mathInlineDelimiters: MPE_MATH.inline,
+        },
+      });
       const samples = [
         '$[x]$',
         '$\\mathbb E [X]$',
@@ -292,21 +387,29 @@ suite('task checkboxes', function () {
         '$x [x] $',
         '$[x]$5',
         '\\$x [x] y$',
+        // The pairs of the settings.
+        '\\( [x] \\)',
+        '\\[\\mathbb E [X]\\]',
+        '$$\n[x]\n$$',
+        '\\[\n\\mathbb E [x]\n\\]',
+        'text \\(a + [ ]\\) then done',
       ];
-      for (const line of samples) {
-        const html = notebook.renderMarkdown(line);
+      for (const sample of samples) {
+        const html = notebook.renderMarkdown(sample);
         const formulas = [
           ...html.matchAll(/annotation encoding="application\/x-tex">([^<]*)/g),
         ].map((match) => match[1]);
-        const at = line.search(/\[[ xX]\]/);
+        const at = sample.search(/\[[ xX]\]/);
         const inMath = formulas.some((formula) =>
-          formula.includes(line.slice(at, at + 3)),
+          formula.includes(sample.slice(at, at + 3)),
         );
-        const checked = renderTaskCheckboxes(line).includes('<input');
+        const checked = renderTaskCheckboxes(sample, MPE_MATH).includes(
+          '<input',
+        );
         assert.strictEqual(
           checked,
           !inMath,
-          `${JSON.stringify(line)}: crossnote ${inMath ? 'renders' : 'leaves'} the marker ${inMath ? 'inside math' : 'in prose'}`,
+          `${JSON.stringify(sample)}: crossnote ${inMath ? 'renders' : 'leaves'} the marker ${inMath ? 'inside math' : 'in prose'}`,
         );
       }
     } finally {

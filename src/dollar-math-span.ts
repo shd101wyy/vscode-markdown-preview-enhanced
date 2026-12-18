@@ -6,10 +6,12 @@
  *
  * This is crossnote's `isDollarMathSpan`
  * (crossnote `src/custom-markdown-it-features/math.ts`) as the crossnote
- * release the extension pins has it. The crossnote package does not export
- * it yet; the parity test in `test/task-checkbox.test.js` runs crossnote's
- * own rule on the same samples, so a crossnote that decides differently
- * fails there — then import the function from `crossnote` in its place.
+ * release the extension pins has it. crossnote exports it from its package
+ * entry since crossnote#701, in the release after the one pinned here: at
+ * the next pin bump, import it from `crossnote` in place of this file. Until
+ * then the parity test in `test/task-checkbox.test.js` runs crossnote's own
+ * rule on the same samples, so a crossnote that decides differently fails
+ * there.
  *
  * Without this, any two dollar signs in a paragraph form a formula, so
  * "R$ 10 … R$11" renders everything between them as math. The pair is not
