@@ -21,9 +21,15 @@
  * the scan leaves that math at a blank line, so one such opener cannot
  * swallow the rest of the note. A notebook that renders no math has none
  * to skip (`mathDelimitersOf`).
+ *
+ * Code is not touched either. The lines markdown-it shows as it finds them
+ * — an indented code block, a raw HTML block — are left to it
+ * (`verbatimLinesOf`), since markdown is not read inside them; and the text
+ * of an inline `<code>` or `<pre>` is left as written, up to its closing tag
+ * within the paragraph.
  */
 
-import type { NotebookConfig } from 'crossnote';
+import type { Notebook, NotebookConfig } from 'crossnote';
 
 import { isDollarMathSpan } from './dollar-math-span';
 
@@ -47,6 +53,8 @@ interface ScanState {
   mathClose: string | null;
   /** The math was opened inside a line, so a blank line ends it. */
   mathBounded: boolean;
+  /** An inline `<code>` or `<pre>` whose closing tag is on a later line. */
+  codeTag: string | null;
   inComment: boolean;
 }
 
@@ -123,13 +131,48 @@ export function mathDelimitersOf(
 }
 
 /**
+ * The lines of `markdown` (counted from 1) that markdown-it shows as it
+ * finds them: an indented code block, a raw HTML block. Markdown is not read
+ * inside them, so the scan leaves a marker there as written.
+ */
+export function verbatimLinesOf(
+  md: Notebook['md'],
+  markdown: string,
+): Set<number> {
+  const lines = new Set<number>();
+  for (const token of md.parse(markdown, {})) {
+    const isVerbatim =
+      token.type === 'code_block' || token.type === 'html_block';
+    if (!isVerbatim || !token.map) {
+      continue;
+    }
+    for (let line = token.map[0] + 1; line <= token.map[1]; line += 1) {
+      lines.add(line);
+    }
+  }
+  return lines;
+}
+
+/**
+ * Index just after the closing tag of the HTML element `name` (`code`,
+ * `pre`) at or after `from`, as markdown-it reads one — of any case, with
+ * space before `>`; -1 when the line has none.
+ */
+function closingTag(line: string, name: string, from: number): number {
+  const match = new RegExp(`</${name}\\s*>`, 'i').exec(line.slice(from));
+  return match ? from + match.index + match[0].length : -1;
+}
+
+/**
  * Replace task markers in `markdown` with checkbox `<input>` elements.
  * The source file is not changed; `data-checkbox-offset` is the index of
- * `[` on that source line so a click can edit the right token.
+ * `[` on that source line so a click can edit the right token. The lines of
+ * `verbatim` (`verbatimLinesOf`) are left as they are.
  */
 export function renderTaskCheckboxes(
   markdown: string,
   math: MathDelimiters = {},
+  verbatim?: ReadonlySet<number>,
 ): string {
   if (!markdown) {
     return markdown;
@@ -145,6 +188,7 @@ export function renderTaskCheckboxes(
   const state: ScanState = {
     mathClose: null,
     mathBounded: false,
+    codeTag: null,
     inComment: false,
   };
 
@@ -180,12 +224,19 @@ export function renderTaskCheckboxes(
       out += line + newline;
     } else {
       const opened = openingFence(line);
-      // A blank line or a fence ends the paragraph an opener was written in.
-      if (state.mathBounded && (opened || !line.trim())) {
-        state.mathClose = null;
+      const asWritten = verbatim?.has(lineNo) ?? false;
+      // A blank line, a fence or a block markdown-it shows as written ends
+      // the paragraph an opener was written in.
+      if (opened || asWritten || !line.trim()) {
+        if (state.mathBounded) {
+          state.mathClose = null;
+        }
+        state.codeTag = null;
       }
       if (opened) {
         fence = opened;
+      }
+      if (opened || asWritten) {
         out += line + newline;
       } else {
         out += transformLine(line, lineNo, state, pairs) + newline;
@@ -328,6 +379,17 @@ function transformLine(
       state.mathClose = null;
       continue;
     }
+    if (state.codeTag !== null) {
+      const closer = closingTag(line, state.codeTag, i);
+      if (closer === -1) {
+        out += line.slice(i);
+        break;
+      }
+      out += line.slice(i, closer);
+      i = closer;
+      state.codeTag = null;
+      continue;
+    }
     if (line[i] === '`') {
       let len = 1;
       while (line[i + len] === '`') {
@@ -386,8 +448,22 @@ function transformLine(
         out += line.slice(i);
         break;
       }
-      out += line.slice(i, end + 1);
+      const tag = line.slice(i, end + 1);
+      out += tag;
       i = end + 1;
+      // The text of `<code>` and `<pre>` is shown as written.
+      const code = /^<(code|pre)[\s>]/i.exec(tag);
+      if (code) {
+        const name = code[1];
+        const closer = closingTag(line, name, i);
+        if (closer === -1) {
+          state.codeTag = name;
+          out += line.slice(i);
+          break;
+        }
+        out += line.slice(i, closer);
+        i = closer;
+      }
       continue;
     }
     if (

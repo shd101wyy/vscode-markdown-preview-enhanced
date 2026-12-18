@@ -29,6 +29,7 @@ const MPE_MATH = {
 
 let renderTaskCheckboxes;
 let mathDelimitersOf;
+let verbatimLinesOf;
 let toggleTaskCheckboxLine;
 let tmpFile;
 
@@ -39,6 +40,13 @@ function inputAt(html, offset) {
   const start = html.lastIndexOf('<input', at);
   const end = html.indexOf('>', at);
   return html.slice(start, end + 1);
+}
+
+// How many `<pre>`/`<code>` elements of a rendered page hold a checkbox.
+function checkboxesInCode(page) {
+  return [...page.matchAll(/<(pre|code)\b[^>]*>([\s\S]*?)<\/\1>/g)].filter(
+    (match) => /<input|&lt;input/.test(match[2]),
+  ).length;
 }
 
 suite('task checkboxes', function () {
@@ -59,6 +67,7 @@ suite('task checkboxes', function () {
     const loaded = require(tmpFile);
     renderTaskCheckboxes = loaded.renderTaskCheckboxes;
     mathDelimitersOf = loaded.mathDelimitersOf;
+    verbatimLinesOf = loaded.verbatimLinesOf;
     toggleTaskCheckboxLine = loaded.toggleTaskCheckboxLine;
   });
 
@@ -366,6 +375,124 @@ suite('task checkboxes', function () {
       renderTaskCheckboxes('$[x]$', mathDelimitersOf(undefined)),
       '$[x]$',
     );
+  });
+
+  test('issue repro: a marker inside code is not a checkbox (#2527)', async function () {
+    const { Notebook } = require('crossnote');
+    const notebookPath = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'mpe-task-checkbox-code-'),
+    );
+    try {
+      const notebook = await Notebook.init({
+        notebookPath,
+        config: {
+          mathBlockDelimiters: MPE_MATH.block,
+          mathInlineDelimiters: MPE_MATH.inline,
+        },
+      });
+      const lines = [
+        'text',
+        '',
+        '    code with [x] here',
+        '',
+        '<pre>literal [x]</pre>',
+        '',
+        'see <code>a [x] b</code> and [ ] after',
+      ];
+      const markdown = lines.join('\n');
+      const scanned = renderTaskCheckboxes(
+        markdown,
+        MPE_MATH,
+        verbatimLinesOf(notebook.md, markdown),
+      );
+      // Before the fix the code block read `code with <input …> here`, and
+      // the other two held a checkbox element.
+      assert.ok(scanned.startsWith(lines.slice(0, 6).join('\n') + '\n'));
+      assert.ok(scanned.includes('<code>a [x] b</code> and <input'));
+      assert.strictEqual(scanned.match(/<input/g).length, 1);
+      assert.strictEqual(checkboxesInCode(notebook.renderMarkdown(scanned)), 0);
+    } finally {
+      fs.rmSync(notebookPath, { recursive: true, force: true });
+    }
+  });
+
+  test('leaves what markdown-it shows as written, and checks the rest', async function () {
+    // Each sample goes through the scan with the lines markdown-it shows as
+    // written, then through crossnote: no code element of the page holds a
+    // checkbox, and the markers outside code are the number given.
+    const { Notebook } = require('crossnote');
+    const notebookPath = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'mpe-task-checkbox-code-'),
+    );
+    const samples = [
+      // [markdown, markers checked outside code]
+      ['text\n\n    code with [x] here\n\nafter [ ]', 1],
+      ['para\n    [x] continued\n', 1], // a lazy continuation is prose
+      ['- item\n\n      code [x]\n', 0], // six columns under a bullet: code
+      ['- item\n\n    para [x]\n', 1], // four: a paragraph of the item
+      ['10. item\n\n    para [x]\n\n      code [ ]\n', 2],
+      ['text\n\n\ttab [x] code\n', 0],
+      ['- a\n    - b [ ]\n', 1], // a nested list item is prose
+      ['> quote\n\n    code [x]\n', 0],
+      ['<pre>literal [x]</pre>\n\nafter [ ]', 1],
+      ['<pre>a [x]</pre> then [ ]\n\nafter [ ]', 1], // the line is one block
+      ['<pre>\na [x]\n\nb [ ]\n</pre>\nafter [ ]', 1],
+      ['<div>\n[x] in a div\n</div>\n\nafter [ ]', 1],
+      ['<table><tr><td>[x]</td></tr></table>\n\nafter [ ]', 1],
+      ['<script>\nvar a = "[x]";\n</script>\n\nafter [ ]', 1],
+      ['<!-- c -->\n\n    code [x]\n', 0],
+      ['---\na:\n\n    [ ] b\n---\n\nafter [ ]', 1], // front matter
+      // An inline element: its text is left as written, up to its closing
+      // tag within the paragraph.
+      ['see <code>a [x] b</code> and [ ] after', 1],
+      ['see <CODE CLASS="x">a [x]</CODE> and [ ]', 1],
+      ['<pre><code>a [x]</code></pre> then [ ]', 0], // one HTML block
+      ['<pre><code>a [x]</code></pre> then [ ]\n\nafter [ ]', 1],
+      ['<code>a\nb [x]</code>\n\nafter [ ]', 1],
+      ['<kbd>[x]</kbd> and [ ]', 2], // not a code element
+      ['a <b>bold</b> [x]', 1],
+      // A block of raw HTML interrupts a paragraph: the line before it is prose.
+      ['para [ ]\n<pre>a [x]</pre>\n', 1],
+      // An inline `<pre>` is a code element too; a closer may carry space.
+      ['see <pre>a [x] b</pre> and [ ]', 1],
+      ['see <code>a [x] </code > and [ ]', 1],
+      ['see <code>a [x] </CODE> and [ ]', 1], // markdown-it reads any case
+      ['</code> text <code>a [x]</code> and [ ]', 1], // a stray closer
+      // An element left open ends with its paragraph, a fence or a block.
+      ['<code>a [x]\n<pre>b [x]</pre>\n[x] after', 1],
+      ['<code>a [x]\n```\n[ ] in a fence\n```\nafter [ ]', 1],
+      // An opener written inside a line ends with its paragraph.
+      ['use \\[ to escape\n<pre>b [x]</pre>\n[x] after', 1],
+    ];
+    try {
+      const notebook = await Notebook.init({
+        notebookPath,
+        config: {
+          mathBlockDelimiters: MPE_MATH.block,
+          mathInlineDelimiters: MPE_MATH.inline,
+        },
+      });
+      for (const [markdown, checked] of samples) {
+        const scanned = renderTaskCheckboxes(
+          markdown,
+          MPE_MATH,
+          verbatimLinesOf(notebook.md, markdown),
+        );
+        const page = notebook.renderMarkdown(scanned);
+        assert.strictEqual(
+          checkboxesInCode(page),
+          0,
+          `${JSON.stringify(markdown)}: a checkbox in code: ${JSON.stringify(page)}`,
+        );
+        assert.strictEqual(
+          (scanned.match(/<input/g) ?? []).length,
+          checked,
+          `${JSON.stringify(markdown)}: ${JSON.stringify(scanned)}`,
+        );
+      }
+    } finally {
+      fs.rmSync(notebookPath, { recursive: true, force: true });
+    }
   });
 
   test('agrees with crossnote on whether a marker is inside math', async function () {
