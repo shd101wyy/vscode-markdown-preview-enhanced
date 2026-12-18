@@ -56,8 +56,8 @@ interface Fence {
 }
 
 // What may stand before a block of math at the start of a line: spaces,
-// quote markers and list markers.
-const STARTS_LINE = /^(?:[ \t>]|[-*+]|\d{1,9}[.)])*$/;
+// quote markers and list markers with the space that makes them markers.
+const STARTS_LINE = /^(?:[ \t>]|[-*+][ \t]+|\d{1,9}[.)][ \t]+)*$/;
 
 /**
  * The delimiter pairs to skip — a block pair before an inline one, as
@@ -78,7 +78,10 @@ function mathPairs(math: MathDelimiters): MathPair[] {
   return [
     ...list(math.block, [['$$', '$$']]).map(pair(true)),
     ...list(math.inline, [['$', '$']]).map(pair(false)),
-  ].filter(({ open, close }) => open && close);
+  ].filter(
+    ({ open, close }) =>
+      typeof open === 'string' && typeof close === 'string' && open && close,
+  );
 }
 
 /**

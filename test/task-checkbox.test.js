@@ -282,6 +282,13 @@ suite('task checkboxes', function () {
         inline: [],
       }).includes('<input'),
     );
+    // A pair whose closer is not a string: the line is scanned as prose.
+    const typed = renderTaskCheckboxes('$$[x]$$ then [ ]', {
+      block: [['$$', 123]],
+      inline: [],
+    });
+    assert.strictEqual(typed.match(/<input/g).length, 2, typed);
+    assert.ok(typed.includes('then <input type="checkbox"'));
   });
 
   test('an opener written inside a line does not swallow the rest of the note', function () {
@@ -292,6 +299,18 @@ suite('task checkboxes', function () {
     assert.strictEqual(
       renderTaskCheckboxes(stray.join('\n'), MPE_MATH).match(/<input/g).length,
       2,
+    );
+    // A bullet with no space after it is not a list marker: `-$$` opens no
+    // block, and the scan leaves that math at the blank line.
+    const bullet = ['-$$ [x] tail', '', 'after [ ]'];
+    assert.strictEqual(
+      renderTaskCheckboxes(bullet.join('\n'), MPE_MATH).match(/<input/g).length,
+      1,
+    );
+    assert.ok(
+      renderTaskCheckboxes('- $$\n[x]\n$$\nafter [ ]', MPE_MATH).includes(
+        'after <input type="checkbox"',
+      ),
     );
     const block = ['\\[', 'a + b', '', '[x] + c', '\\]', 'after [ ]'];
     const kept = renderTaskCheckboxes(block.join('\n'), MPE_MATH);
@@ -385,6 +404,7 @@ suite('task checkboxes', function () {
         'R$a+b [x]$',
         '$5 [x]$',
         '$x [x] $',
+        '公式[x]$',
         '$[x]$5',
         '\\$x [x] y$',
         // The pairs of the settings.
