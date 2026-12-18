@@ -14,6 +14,37 @@ export interface DiffPair {
    * notebook, relative resources, CSP base URI, and preview tab title.
    */
   readonly anchorUri: vscode.Uri;
+  /** Original VS Code diff tab label, preserved when reopening the diff editor. */
+  readonly title?: string;
+}
+
+/**
+ * Open a preview's source in VS Code — reopening the diff editor (`vscode.diff`)
+ * when the preview is showing a diff pair, or the normal text document otherwise.
+ */
+export async function openPreviewSourceInEditor(
+  sourceUri: vscode.Uri,
+  viewColumn: vscode.ViewColumn = vscode.ViewColumn.Active,
+  diffSource?: DiffPair,
+): Promise<void> {
+  if (diffSource) {
+    await vscode.commands.executeCommand(
+      'vscode.diff',
+      diffSource.originalUri,
+      diffSource.modifiedUri,
+      diffSource.title,
+      {
+        preview: false,
+        viewColumn,
+      },
+    );
+    return;
+  }
+  const document = await vscode.workspace.openTextDocument(sourceUri);
+  await vscode.window.showTextDocument(document, {
+    preview: false,
+    viewColumn,
+  });
 }
 
 /**
@@ -23,6 +54,22 @@ export interface DiffPair {
 export function isSameDiffDocumentUri(a: vscode.Uri, b: vscode.Uri): boolean {
   return (
     a.with({ fragment: '' }).toString() === b.with({ fragment: '' }).toString()
+  );
+}
+
+/**
+ * Compare two optional diff pairs (preserving `query`, ignoring `#fragment`).
+ */
+export function isSameDiffPair(
+  a: DiffPair | undefined,
+  b: DiffPair | undefined,
+): boolean {
+  if (!a || !b) {
+    return a === b;
+  }
+  return (
+    isSameDiffDocumentUri(a.originalUri, b.originalUri) &&
+    isSameDiffDocumentUri(a.modifiedUri, b.modifiedUri)
   );
 }
 
@@ -104,12 +151,12 @@ function isMarkdownDiffUri(
 export function resolveActiveDiffPair(
   targetUri?: vscode.Uri,
 ): DiffPair | undefined {
-  const input = vscode.window.tabGroups?.activeTabGroup?.activeTab?.input;
-  if (!(input instanceof vscode.TabInputTextDiff)) {
+  const activeTab = vscode.window.tabGroups?.activeTabGroup?.activeTab;
+  if (!activeTab || !(activeTab.input instanceof vscode.TabInputTextDiff)) {
     return undefined;
   }
 
-  const { original: originalUri, modified: modifiedUri } = input;
+  const { original: originalUri, modified: modifiedUri } = activeTab.input;
   if (
     originalUri.scheme === 'markdown-preview-enhanced' ||
     modifiedUri.scheme === 'markdown-preview-enhanced'
@@ -121,6 +168,7 @@ export function resolveActiveDiffPair(
     originalUri,
     modifiedUri,
     anchorUri: resolveDiffAnchorUri(originalUri, modifiedUri),
+    ...(activeTab.label ? { title: activeTab.label } : {}),
   };
   if (targetUri && !getDiffPairSide(pair, targetUri)) {
     return undefined;

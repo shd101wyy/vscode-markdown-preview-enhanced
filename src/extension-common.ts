@@ -21,6 +21,12 @@ import {
 import { buildAndSaveWiki } from './crossnote-wiki';
 import { customEditorProviderOptions } from './custom-editor-options';
 import {
+  DiffPair,
+  isSameDiffDocumentUri,
+  openPreviewSourceInEditor,
+  resolveActiveDiffPair,
+} from './diff-preview';
+import {
   getCenterPosition,
   getScreenRatio,
   getTopPositionForRatio,
@@ -34,7 +40,8 @@ import NotebooksManager from './notebooks-manager';
 import { PreviewCustomEditorProvider } from './preview-custom-editor-provider';
 import {
   PreviewProvider,
-  getActivePreviewSourceUri,
+  getActivePreviewSource,
+  getAllPreviewProviders,
   getPreviewUri,
 } from './preview-provider';
 import { GraphViewProvider } from './graph-view-provider';
@@ -140,10 +147,30 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
         uri: vscode.Uri;
         document: vscode.TextDocument;
         cursorLine?: number;
+        diffSource?: DiffPair;
       }
     | undefined
   > {
     const editor = vscode.window.activeTextEditor;
+    if (getMPEConfig<boolean>('enableDiffPreview')) {
+      const diffPair = resolveActiveDiffPair(uri);
+      if (diffPair) {
+        const matchesAnchor =
+          !!editor &&
+          isSameDiffDocumentUri(editor.document.uri, diffPair.anchorUri);
+        const document = matchesAnchor
+          ? editor.document
+          : await vscode.workspace.openTextDocument(diffPair.anchorUri);
+        return {
+          uri: diffPair.anchorUri,
+          document,
+          cursorLine: matchesAnchor
+            ? getEditorActiveCursorLine(editor)
+            : undefined,
+          diffSource: diffPair,
+        };
+      }
+    }
     const targetUri = uri ?? editor?.document.uri;
     if (!targetUri) {
       vscode.window.showWarningMessage(
@@ -153,12 +180,7 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
     }
     // A link to the open file may carry a fragment. A query names another
     // document: a revision of the file in the Git extension.
-    const withoutFragment = (of: vscode.Uri) =>
-      of.with({ fragment: '' }).toString();
-    if (
-      editor &&
-      withoutFragment(editor.document.uri) === withoutFragment(targetUri)
-    ) {
+    if (editor && isSameDiffDocumentUri(editor.document.uri, targetUri)) {
       return {
         uri: targetUri,
         document: editor.document,
@@ -185,7 +207,7 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
       if (!target) {
         return;
       }
-      if (!isMarkdownFile(target.document)) {
+      if (!target.diffSource && !isMarkdownFile(target.document)) {
         vscode.window.showWarningMessage(
           vscode.l10n.t('Open a markdown file first.'),
         );
@@ -196,6 +218,7 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
         document: target.document,
         cursorLine: target.cursorLine,
         preserveFocus: true,
+        diffSource: target.diffSource,
       });
     } catch (error) {
       console.error('[MPE] openPreviewInSidePanel failed:', error);
@@ -238,6 +261,7 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
         sourceUri: target.uri,
         document: target.document,
         cursorLine: target.cursorLine,
+        diffSource: target.diffSource,
         viewOptions,
       });
       if (lock) {
@@ -367,9 +391,11 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
    * Resolve the source of the focused preview, warning the user when it cannot
    * be determined.
    */
-  function resolveCurrentPreviewSourceOrWarn(): vscode.Uri | undefined {
-    const sourceUri = getActivePreviewSourceUri();
-    if (!sourceUri) {
+  function resolveCurrentPreviewSourceOrWarn():
+    | { readonly sourceUri: vscode.Uri; readonly diffSource?: DiffPair }
+    | undefined {
+    const activeSource = getActivePreviewSource();
+    if (!activeSource) {
       vscode.window.showWarningMessage(
         vscode.l10n.t(
           'Focus the Markdown Preview Enhanced preview whose source you want to use, then run this command again.',
@@ -377,14 +403,15 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
       );
       return undefined;
     }
-    return sourceUri;
+    return activeSource;
   }
 
   async function copyCurrentSourceRelativePath() {
-    const sourceUri = resolveCurrentPreviewSourceOrWarn();
-    if (!sourceUri) {
+    const activeSource = resolveCurrentPreviewSourceOrWarn();
+    if (!activeSource) {
       return;
     }
+    const { sourceUri } = activeSource;
     if (!vscode.workspace.getWorkspaceFolder(sourceUri)) {
       vscode.window.showWarningMessage(
         vscode.l10n.t(
@@ -404,10 +431,11 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
   }
 
   async function copyCurrentSourcePath() {
-    const sourceUri = resolveCurrentPreviewSourceOrWarn();
-    if (!sourceUri) {
+    const activeSource = resolveCurrentPreviewSourceOrWarn();
+    if (!activeSource) {
       return;
     }
+    const { sourceUri } = activeSource;
 
     const sourcePath = formatPreviewSourcePath(sourceUri);
     await vscode.env.clipboard.writeText(sourcePath);
@@ -417,8 +445,8 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
   }
 
   async function openCurrentPreviewSourceInEditor(closePreview: boolean) {
-    const sourceUri = resolveCurrentPreviewSourceOrWarn();
-    if (!sourceUri) {
+    const activeSource = resolveCurrentPreviewSourceOrWarn();
+    if (!activeSource) {
       return;
     }
 
@@ -436,7 +464,11 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
       previewTab = activeTab;
     }
 
-    await openSourceInEditor(sourceUri, previewTab?.group.viewColumn);
+    await openPreviewSourceInEditor(
+      activeSource.sourceUri,
+      previewTab?.group.viewColumn,
+      activeSource.diffSource,
+    );
 
     if (previewTab) {
       const closed = await vscode.window.tabGroups.close(previewTab, true);
@@ -1353,19 +1385,12 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
     vscode.commands.executeCommand('vscode.open', vscode.Uri.parse(url));
   }
 
-  async function openSourceInEditor(
-    sourceUri: vscode.Uri,
-    viewColumn: vscode.ViewColumn = vscode.ViewColumn.Active,
-  ) {
-    const document = await vscode.workspace.openTextDocument(sourceUri);
-    await vscode.window.showTextDocument(document, {
-      preview: false,
-      viewColumn,
-    });
-  }
-
-  async function openExternalEditor(uri: string) {
-    await openSourceInEditor(vscode.Uri.parse(uri));
+  async function openExternalEditor(uri: string, diffSource?: DiffPair) {
+    await openPreviewSourceInEditor(
+      vscode.Uri.parse(uri),
+      vscode.ViewColumn.Active,
+      diffSource,
+    );
   }
 
   async function showBacklinks({
@@ -1426,6 +1451,20 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
       if (isMarkdownFile(document)) {
         const previewProvider = await getPreviewContentProvider(document.uri);
         previewProvider.updateMarkdown(document.uri, true);
+        for (const provider of getAllPreviewProviders()) {
+          for (const {
+            anchorUri,
+            side,
+          } of provider.getDiffAnchorUrisMatchingDocument(document.uri)) {
+            if (
+              provider === previewProvider &&
+              isSameDiffDocumentUri(anchorUri, document.uri)
+            ) {
+              continue;
+            }
+            provider.updateMarkdown(anchorUri, side === 'modified');
+          }
+        }
       } else {
         // Check if there is change under `${workspaceDir}/.crossnote` directory
         // and the filename is in one of below
@@ -1485,6 +1524,19 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
           event.document.uri,
         );
         previewProvider.update(event.document.uri);
+        for (const provider of getAllPreviewProviders()) {
+          for (const {
+            anchorUri,
+          } of provider.getDiffAnchorUrisMatchingDocument(event.document.uri)) {
+            if (
+              provider === previewProvider &&
+              isSameDiffDocumentUri(anchorUri, event.document.uri)
+            ) {
+              continue;
+            }
+            provider.update(anchorUri);
+          }
+        }
       }
     }),
   );
@@ -1492,6 +1544,9 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration('markdown-preview-enhanced')) {
+        if (!getMPEConfig<boolean>('enableDiffPreview')) {
+          sidePanelProvider.clearDiffSource();
+        }
         notebooksManager.updateAllNotebooksConfig();
         if (
           event.affectsConfiguration(
@@ -1653,12 +1708,31 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
     if (!editor?.document?.uri) {
       return;
     }
+    // Opening a preview with `preserveFocus: false` (e.g. `openPreview` from
+    // the original pane of a split diff) activates the preview tab while VS
+    // Code may still emit a transient `onDidChangeActiveTextEditor` for the
+    // blurring diff editor behind it — do not let that clobber the active
+    // preview tab.
+    if (
+      isMpePreviewTabInput(
+        vscode.window.tabGroups?.activeTabGroup?.activeTab?.input,
+      )
+    ) {
+      return;
+    }
     if (!isMarkdownFile(editor.document)) {
       return;
     }
 
     const excluded = isDocumentExcludedFromAutoPreview(editor.document);
-    const sourceUri = editor.document.uri;
+    const diffSource = getMPEConfig<boolean>('enableDiffPreview')
+      ? resolveActiveDiffPair(editor.document.uri)
+      : undefined;
+    const sourceUri = diffSource ? diffSource.anchorUri : editor.document.uri;
+    const anchorDocument =
+      diffSource && !isSameDiffDocumentUri(editor.document.uri, sourceUri)
+        ? await vscode.workspace.openTextDocument(sourceUri)
+        : editor.document;
     const automaticallyShowPreviewInSidePanel =
       getMPEConfig<boolean>('automaticallyShowPreviewInSidePanel') ?? false;
     const automaticallyShowPreviewOfMarkdownBeingEdited =
@@ -1678,9 +1752,10 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
       try {
         await sidePanelProvider.openPreview({
           sourceUri,
-          document: editor.document,
+          document: anchorDocument,
           cursorLine: getEditorActiveCursorLine(editor),
           preserveFocus: true,
+          diffSource,
         });
       } catch (error) {
         console.error('[MPE] autoOpenSidePanel failed:', error);
@@ -1698,7 +1773,8 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
         // switch, and re-initializing them here would reload their
         // webview on every editor switch (vscode-mpe#2433).
         previewProvider.hasSinglePreviewPanel() &&
-        !previewProvider.previewHasTheSameSingleSourceUri(sourceUri)
+        (!previewProvider.previewHasTheSameSingleSourceUri(sourceUri) ||
+          !previewProvider.previewHasTheSameSingleDiffSource(diffSource))
       ) {
         // Don't switch a locked preview to a different file
         if (previewProvider.isSinglePreviewLocked()) {
@@ -1708,8 +1784,9 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
         if (!excluded) {
           await previewProvider.initPreview({
             sourceUri,
-            document: editor.document,
+            document: anchorDocument,
             cursorLine: getEditorActiveCursorLine(editor),
+            diffSource,
             viewOptions: {
               viewColumn:
                 previewProvider.getPanelPreviews(sourceUri)?.[0]?.viewColumn ??
@@ -1746,11 +1823,23 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
           // Only closes that actually involve the previewed source may
           // clear/switch the preview — a source opened from the Explorer
           // has no tab of its own and must survive unrelated closes.
-          const closed = event.closed
-            .map((tab) =>
-              (tab.input as { uri?: vscode.Uri } | undefined)?.uri?.toString(),
-            )
-            .filter((uri): uri is string => !!uri);
+          const closed: string[] = [];
+          for (const tab of event.closed) {
+            const input = tab.input;
+            if (
+              typeof vscode.TabInputTextDiff === 'function' &&
+              input instanceof vscode.TabInputTextDiff
+            ) {
+              closed.push(input.original.toString(), input.modified.toString());
+            } else {
+              const uri = (
+                input as { uri?: vscode.Uri } | undefined
+              )?.uri?.toString();
+              if (uri) {
+                closed.push(uri);
+              }
+            }
+          }
           return sidePanelProvider.handleSourcePossiblyClosed(closed);
         }
       }),

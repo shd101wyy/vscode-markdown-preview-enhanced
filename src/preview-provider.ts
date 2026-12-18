@@ -1,5 +1,11 @@
 import { Mutex } from 'async-mutex';
-import { ImageUploader, Notebook, PreviewMode, utility } from 'crossnote';
+import {
+  ImageUploader,
+  MarkdownEngineDiffOutput,
+  Notebook,
+  PreviewMode,
+  utility,
+} from 'crossnote';
 import { tmpdir } from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
@@ -12,8 +18,16 @@ import {
 import { getMPEConfig } from './config';
 import {
   PreviewSourceState,
-  resolveActivePreviewSource,
+  resolveActivePreviewState,
 } from './current-preview-source';
+import {
+  DiffPair,
+  DiffSide,
+  getDiffPairSide,
+  isBackingFileUri,
+  isSameDiffDocumentUri,
+  isSameDiffPair,
+} from './diff-preview';
 import { hashBlock, splitMarkdownBlocks } from './markdown-blocks';
 import {
   blockLinesOf,
@@ -180,6 +194,7 @@ export function asCrossnoteWebviewPanel(
 export function dispatchPreviewWebviewMessage(
   message: unknown,
   getExpectedSourceUri: () => vscode.Uri | null | undefined,
+  getDiffSource?: () => DiffPair | undefined,
 ): void {
   const msg = message as { command?: unknown; args?: unknown } | null;
   const command = msg?.command;
@@ -199,6 +214,24 @@ export function dispatchPreviewWebviewMessage(
       !expectedSourceUri ||
       Uri.parse(args[0]).toString() !== expectedSourceUri.toString())
   ) {
+    return;
+  }
+  // Never trust webview-supplied arguments beyond the source URI; attach the
+  // sender surface's own diff pair on the host side.
+  if (command === 'openExternalEditor') {
+    if (typeof args[0] !== 'string') {
+      return;
+    }
+    const diffSource =
+      expectedSourceUri &&
+      isSameDiffDocumentUri(Uri.parse(args[0]), expectedSourceUri)
+        ? getDiffSource?.()
+        : undefined;
+    vscode.commands.executeCommand(
+      `_crossnote.${command}`,
+      args[0],
+      diffSource,
+    );
     return;
   }
   vscode.commands.executeCommand(`_crossnote.${command}`, ...args);
@@ -262,7 +295,8 @@ export function formatPreviewTabTitle(
   {
     showPrefix = true,
     locked = false,
-  }: { showPrefix?: boolean; locked?: boolean } = {},
+    diff = false,
+  }: { showPrefix?: boolean; locked?: boolean; diff?: boolean } = {},
 ): string {
   const parts: string[] = [];
   if (showPrefix) {
@@ -270,6 +304,9 @@ export function formatPreviewTabTitle(
   }
   if (locked) {
     parts.push('[Locked]');
+  }
+  if (diff) {
+    parts.push('[Diff]');
   }
   parts.push(baseName);
   return parts.join(' ');
@@ -279,12 +316,22 @@ export function getAllPreviewProviders(): PreviewProvider[] {
   return Array.from(WORKSPACE_PREVIEW_PROVIDER_MAP.values());
 }
 
-export function getActivePreviewSourceUri(): vscode.Uri | undefined {
-  return resolveActivePreviewSource(
+export interface PreviewSurfaceSourceState extends PreviewSourceState<vscode.Uri> {
+  readonly diffSource?: DiffPair;
+}
+
+export function getActivePreviewSource():
+  | { readonly sourceUri: vscode.Uri; readonly diffSource?: DiffPair }
+  | undefined {
+  return resolveActivePreviewState(
     getAllPreviewProviders().flatMap((provider) =>
       provider.getPreviewSourceStates(),
     ),
   );
+}
+
+export function getActivePreviewSourceUri(): vscode.Uri | undefined {
+  return getActivePreviewSource()?.sourceUri;
 }
 
 // http://www.typescriptlang.org/play/
@@ -374,6 +421,16 @@ export class PreviewProvider {
     new Map();
   /** The source URI whose HTML is currently installed in each preview. */
   private previewToSourceUriMap: Map<PreviewSurface, vscode.Uri> = new Map();
+  /** Active diff pair per surface; absent means the surface is a normal preview. */
+  private previewToDiffSourceMap: Map<PreviewSurface, DiffPair> = new Map();
+  /** Whether the currently installed HTML of a diff surface was rendered with `isDiff: true`. */
+  private previewDiffIsActiveMap: WeakMap<PreviewSurface, boolean> =
+    new WeakMap();
+  /** Diff pair key already notified for presentation fallback on each surface. */
+  private presentationFallbackNotifiedPairBySurface: WeakMap<
+    PreviewSurface,
+    string
+  > = new WeakMap();
   private initializedPreviews: Set<PreviewSurface> = new Set();
 
   /**
@@ -682,10 +739,11 @@ export class PreviewProvider {
     }
   }
 
-  public getPreviewSourceStates(): PreviewSourceState<vscode.Uri>[] {
+  public getPreviewSourceStates(): PreviewSurfaceSourceState[] {
     return Array.from(this.initializedPreviews, (surface) => ({
       active: isWebviewPanel(surface) ? surface.active : surface.visible,
       sourceUri: this.previewToSourceUriMap.get(surface),
+      diffSource: this.previewToDiffSourceMap.get(surface),
     }));
   }
 
@@ -696,11 +754,89 @@ export class PreviewProvider {
    * initialized-but-untracked; callers that cache "has rendered" must not
    * latch on that state or the surface never re-renders.
    */
-  public isSurfaceShowing(surface: PreviewSurface, sourceUri: Uri): boolean {
+  public isSurfaceShowing(
+    surface: PreviewSurface,
+    sourceUri: Uri,
+    diffSource?: DiffPair,
+  ): boolean {
     return (
       this.initializedPreviews.has(surface) &&
       this.previewToSourceUriMap.get(surface)?.toString() ===
-        sourceUri.toString()
+        sourceUri.toString() &&
+      isSameDiffPair(this.previewToDiffSourceMap.get(surface), diffSource)
+    );
+  }
+
+  public previewHasTheSameSingleDiffSource(
+    diffSource: DiffPair | undefined,
+  ): boolean {
+    const panel = PreviewProvider.singlePreviewPanel;
+    if (!panel) {
+      return false;
+    }
+    return isSameDiffPair(this.previewToDiffSourceMap.get(panel), diffSource);
+  }
+
+  /**
+   * Return the anchor URIs (and matched sides) of active diff surfaces in this
+   * provider whose `originalUri` or `modifiedUri` matches `changedUri`.
+   */
+  public getDiffAnchorUrisMatchingDocument(
+    changedUri: Uri,
+  ): Array<{ anchorUri: Uri; side: DiffSide }> {
+    const matches: Array<{ anchorUri: Uri; side: DiffSide }> = [];
+    const seen = new Set<string>();
+    for (const [surface, diffSource] of this.previewToDiffSourceMap) {
+      if (!this.initializedPreviews.has(surface)) {
+        continue;
+      }
+      const side = getDiffPairSide(diffSource, changedUri);
+      if (!side) {
+        continue;
+      }
+      const anchorUri =
+        this.previewToSourceUriMap.get(surface) ?? diffSource.anchorUri;
+      const key = `${anchorUri.toString()}\0${side}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        matches.push({ anchorUri, side });
+      }
+    }
+    return matches;
+  }
+
+  private setSurfaceDiffSource(
+    surface: PreviewSurface,
+    diffSource: DiffPair | undefined,
+  ): void {
+    const previous = this.previewToDiffSourceMap.get(surface);
+    if (diffSource) {
+      if (!isSameDiffPair(previous, diffSource)) {
+        this.presentationFallbackNotifiedPairBySurface.delete(surface);
+      }
+      this.previewToDiffSourceMap.set(surface, diffSource);
+    } else {
+      this.previewToDiffSourceMap.delete(surface);
+      this.previewDiffIsActiveMap.delete(surface);
+      this.presentationFallbackNotifiedPairBySurface.delete(surface);
+    }
+  }
+
+  private notifyPresentationDiffFallbackOnce(
+    surface: PreviewSurface,
+    diffSource: DiffPair,
+  ): void {
+    const pairKey = `${diffSource.originalUri.toString()}\0${diffSource.modifiedUri.toString()}`;
+    if (
+      this.presentationFallbackNotifiedPairBySurface.get(surface) === pairKey
+    ) {
+      return;
+    }
+    this.presentationFallbackNotifiedPairBySurface.set(surface, pairKey);
+    void vscode.window.showInformationMessage(
+      vscode.l10n.t(
+        'Presentation decks cannot be displayed as an inline diff; showing the modified preview instead.',
+      ),
     );
   }
 
@@ -733,6 +869,7 @@ export class PreviewProvider {
         this.latestRenderRequestBySourceUri.clear();
       }
       this.previewToDocumentMap.delete(panel);
+      this.setSurfaceDiffSource(panel, undefined);
       for (const [key, panels] of this.previewMaps) {
         panels.delete(panel);
         if (panels.size === 0) {
@@ -755,6 +892,7 @@ export class PreviewProvider {
         PreviewProvider.singlePreviewPanelSourceUriTarget = null;
         this.previewToDocumentMap = new Map();
         this.previewToSourceUriMap = new Map();
+        this.previewToDiffSourceMap = new Map();
         this.previewMaps = new Map();
         this.latestRenderRequestBySourceUri.clear();
       } else {
@@ -762,6 +900,7 @@ export class PreviewProvider {
         if (previews) {
           previews.forEach((preview) => {
             this.previewToDocumentMap.delete(preview);
+            this.setSurfaceDiffSource(preview, undefined);
             this.deletePreviewFromMap(sourceUri, preview);
           });
         }
@@ -785,6 +924,7 @@ export class PreviewProvider {
     this.initializedPreviews.delete(webviewView);
     this.previewToDocumentMap.delete(webviewView);
     this.previewToSourceUriMap.delete(webviewView);
+    this.setSurfaceDiffSource(webviewView, undefined);
     for (const [key, surfaces] of this.previewMaps) {
       surfaces.delete(webviewView);
       if (surfaces.size === 0) {
@@ -839,28 +979,56 @@ export class PreviewProvider {
     return localResourceRoots;
   }
 
+  private canRefreshFromDisk(uri: vscode.Uri): boolean {
+    if (!isBackingFileUri(uri)) {
+      return false;
+    }
+    return (
+      vscode.workspace.isTrusted ||
+      vscode.workspace.getWorkspaceFolder(uri) !== undefined
+    );
+  }
+
+  private async readDocumentText(
+    uri: vscode.Uri,
+    cachedDocument?: vscode.TextDocument,
+  ): Promise<{ document: vscode.TextDocument; text: string }> {
+    const document =
+      cachedDocument && isSameDiffDocumentUri(cachedDocument.uri, uri)
+        ? cachedDocument
+        : await vscode.workspace.openTextDocument(uri);
+    let text = document.getText() ?? '';
+    if (!document.isDirty && this.canRefreshFromDisk(uri)) {
+      try {
+        const data = await vscode.workspace.fs.readFile(uri);
+        text = Buffer.from(data).toString('utf-8');
+      } catch {
+        // Fall back to the cached document content on read failure.
+      }
+    }
+    return { document, text };
+  }
+
   private async renderSurfaceHtml({
     surface,
     sourceUri,
     document,
     cursorLine,
     inputStringOverride,
+    diffSource,
   }: {
     surface: PreviewSurface;
     sourceUri: vscode.Uri;
     document: vscode.TextDocument;
     cursorLine?: number;
     inputStringOverride?: string;
+    diffSource?: DiffPair;
   }): Promise<void> {
     let initialLine: number | undefined;
     if (isSameUri(document.uri, sourceUri)) {
       initialLine = cursorLine;
     }
 
-    const inputString = this.previewMarkdown(
-      sourceUri,
-      inputStringOverride ?? document.getText() ?? '',
-    );
     const engine = this.getEngine(sourceUri);
     if (!engine) {
       // Shown again when the notebook is there (`takeTheCurrentNotebook`).
@@ -871,6 +1039,38 @@ export class PreviewProvider {
       // before the (potentially slow) HTML generation finishes.
       const initRequestId = ++this.initRequestSeq;
       this.latestInitRequestByPreview.set(surface, initRequestId);
+
+      let inputString: string;
+      let parsedOutput: MarkdownEngineDiffOutput | undefined;
+      let isDiff = false;
+      if (diffSource) {
+        const [originalSide, modifiedSide] = await Promise.all([
+          this.readDocumentText(diffSource.originalUri, document),
+          this.readDocumentText(diffSource.modifiedUri, document),
+        ]);
+        const originalInput = this.previewMarkdown(
+          sourceUri,
+          originalSide.text,
+        );
+        const modifiedInput = this.previewMarkdown(
+          sourceUri,
+          modifiedSide.text,
+        );
+        inputString = modifiedInput;
+        parsedOutput = await engine.parseDiffMD(originalInput, modifiedInput, {
+          isForPreview: true,
+          useRelativeFilePath: false,
+          hideFrontMatter: false,
+          triggeredBySave: false,
+          vscodePreviewPanel: asCrossnoteWebviewPanel(surface, sourceUri),
+        });
+        isDiff = !parsedOutput.diffFallbackReason;
+      } else {
+        inputString = this.previewMarkdown(
+          sourceUri,
+          inputStringOverride ?? document.getText() ?? '',
+        );
+      }
 
       // Checkboxes anywhere on a line (table cells included). The script
       // has to run before the preview bundle so both share acquireVsCodeApi.
@@ -910,6 +1110,7 @@ export class PreviewProvider {
 
       const html = await engine.generateHTMLTemplateForPreview({
         inputString,
+        ...(parsedOutput ? { parsedOutput } : {}),
         config: {
           sourceUri: sourceUri.toString(),
           cursorLine: initialLine,
@@ -922,6 +1123,7 @@ export class PreviewProvider {
           isShowingTranslation: this.translatedMarkdownOverrides.has(
             sourceUri.toString(),
           ),
+          ...(diffSource ? { isDiff } : {}),
           ...{ locale: vscode.env.language },
         },
         contentSecurityPolicy: buildPreviewCSP(surface, sourceUri.scheme),
@@ -943,6 +1145,16 @@ export class PreviewProvider {
       // Publish the source only after this render won the request race and its
       // HTML was installed.
       this.previewToSourceUriMap.set(surface, sourceUri);
+      if (diffSource) {
+        this.previewDiffIsActiveMap.set(surface, isDiff);
+        if (parsedOutput) {
+          this.jsAndCssFilesMaps[sourceUri.toString()] =
+            this.normalizeResourceList(parsedOutput.JSAndCssFiles);
+        }
+        if (parsedOutput?.diffFallbackReason === 'presentation') {
+          this.notifyPresentationDiffFallbackOnce(surface, diffSource);
+        }
+      }
     } catch (error) {
       vscode.window.showErrorMessage(String(error));
       console.error(error);
@@ -955,12 +1167,14 @@ export class PreviewProvider {
     document,
     cursorLine,
     inputStringOverride,
+    diffSource,
   }: {
     webviewView: vscode.WebviewView;
     sourceUri: vscode.Uri;
     document: vscode.TextDocument;
     cursorLine?: number;
     inputStringOverride?: string;
+    diffSource?: DiffPair;
   }): Promise<void> {
     this.detachSidePanelView(webviewView);
 
@@ -973,6 +1187,7 @@ export class PreviewProvider {
     this.initializedPreviews.add(webviewView);
     this.addPreviewToMap(sourceUri, webviewView);
     this.previewToDocumentMap.set(webviewView, document);
+    this.setSurfaceDiffSource(webviewView, diffSource);
 
     await this.renderSurfaceHtml({
       surface: webviewView,
@@ -980,6 +1195,7 @@ export class PreviewProvider {
       document,
       cursorLine,
       inputStringOverride,
+      diffSource,
     });
   }
 
@@ -991,6 +1207,7 @@ export class PreviewProvider {
     viewOptions,
     inputStringOverride,
     isCustomEditor,
+    diffSource,
   }: {
     sourceUri: vscode.Uri;
     document: vscode.TextDocument;
@@ -1000,10 +1217,13 @@ export class PreviewProvider {
     inputStringOverride?: string;
     /** The panel was provided by a VS Code custom editor (pinned per doc). */
     isCustomEditor?: boolean;
+    diffSource?: DiffPair;
   }): Promise<void> {
     const previewMode = getPreviewMode();
     let previewPanel: vscode.WebviewPanel;
-    const previews = this.getPanelPreviews(sourceUri);
+    const previews = this.getPanelPreviews(sourceUri)?.filter((panel) =>
+      isSameDiffPair(this.previewToDiffSourceMap.get(panel), diffSource),
+    );
     if (
       previewMode === PreviewMode.SinglePreview &&
       PreviewProvider.singlePreviewPanel &&
@@ -1031,6 +1251,7 @@ export class PreviewProvider {
           viewOptions,
           cursorLine,
           inputStringOverride,
+          diffSource,
         });
       } else {
         previewPanel = PreviewProvider.singlePreviewPanel;
@@ -1053,6 +1274,7 @@ export class PreviewProvider {
             viewOptions,
             cursorLine,
             inputStringOverride,
+            diffSource,
           }),
         ),
       );
@@ -1077,7 +1299,7 @@ export class PreviewProvider {
       } else {
         previewPanel = vscode.window.createWebviewPanel(
           'markdown-preview-enhanced',
-          this.getPreviewTabTitle(sourceUri),
+          this.getPreviewTabTitle(sourceUri, false, Boolean(diffSource)),
           viewOptions,
           {
             enableFindWidget: true,
@@ -1103,11 +1325,14 @@ export class PreviewProvider {
         // register previewPanel message events.
         previewPanel.webview.onDidReceiveMessage(
           (message) => {
-            dispatchPreviewWebviewMessage(message, () =>
-              getPreviewMode() === PreviewMode.SinglePreview &&
-              !this.customEditorPanels.has(previewPanel)
-                ? PreviewProvider.singlePreviewPanelSourceUriTarget
-                : sourceUri,
+            dispatchPreviewWebviewMessage(
+              message,
+              () =>
+                getPreviewMode() === PreviewMode.SinglePreview &&
+                !this.customEditorPanels.has(previewPanel)
+                  ? PreviewProvider.singlePreviewPanelSourceUriTarget
+                  : sourceUri,
+              () => this.previewToDiffSourceMap.get(previewPanel),
             );
           },
           null,
@@ -1122,6 +1347,7 @@ export class PreviewProvider {
             }
             this.customEditorPanels.delete(previewPanel);
             this.previewToSourceUriMap.delete(previewPanel);
+            this.setSurfaceDiffSource(previewPanel, undefined);
             this.destroyPreview(sourceUri, previewPanel);
             this.destroyEngine(sourceUri);
             this.initializedPreviews.delete(previewPanel);
@@ -1146,12 +1372,14 @@ export class PreviewProvider {
     // register previewPanel
     this.addPreviewToMap(sourceUri, previewPanel);
     this.previewToDocumentMap.set(previewPanel, document);
+    this.setSurfaceDiffSource(previewPanel, diffSource);
 
     // set title
     previewPanel.title = this.getPreviewTabTitle(
       sourceUri,
       previewPanel === PreviewProvider.singlePreviewPanel &&
         PreviewProvider.singlePreviewLocked,
+      Boolean(diffSource),
     );
 
     await this.renderSurfaceHtml({
@@ -1160,6 +1388,7 @@ export class PreviewProvider {
       document,
       cursorLine,
       inputStringOverride,
+      diffSource,
     });
   }
 
@@ -1171,12 +1400,18 @@ export class PreviewProvider {
       view: vscode.WebviewView;
       document: vscode.TextDocument;
       sourceUri: vscode.Uri;
+      diffSource: DiffPair | undefined;
     }> = [];
     for (const view of this.sidePanelViews) {
       const document = this.previewToDocumentMap.get(view);
       const sourceUri = this.previewToSourceUriMap.get(view);
       if (document && sourceUri) {
-        preservedSidePanelEntries.push({ view, document, sourceUri });
+        preservedSidePanelEntries.push({
+          view,
+          document,
+          sourceUri,
+          diffSource: this.previewToDiffSourceMap.get(view),
+        });
       }
     }
 
@@ -1202,6 +1437,7 @@ export class PreviewProvider {
     this.previewMaps = new Map();
     this.previewToDocumentMap = new Map();
     this.previewToSourceUriMap = new Map();
+    this.previewToDiffSourceMap = new Map();
     this.customEditorPanels = new Set();
     // A side-panel view dropped here while its first render was still in
     // flight (its source mapping doesn't exist yet, so it can't be
@@ -1226,12 +1462,40 @@ export class PreviewProvider {
 
     // Re-attach Side Panel views (which are owned by the workbench and not
     // disposed by previewMode changes) so subsequent refreshes keep working.
-    for (const { view, document, sourceUri } of preservedSidePanelEntries) {
+    for (const {
+      view,
+      document,
+      sourceUri,
+      diffSource,
+    } of preservedSidePanelEntries) {
       this.sidePanelViews.add(view);
       this.initializedPreviews.add(view);
       this.addPreviewToMap(sourceUri, view);
       this.previewToDocumentMap.set(view, document);
       this.previewToSourceUriMap.set(view, sourceUri);
+      if (diffSource) {
+        this.previewToDiffSourceMap.set(view, diffSource);
+      }
+    }
+  }
+
+  private async postMessageToSurfaces(
+    surfaces: PreviewSurface[],
+    sourceUri: Uri,
+    message: { command: string; [key: string]: any },
+  ) {
+    for (let i = 0; i < surfaces.length; i++) {
+      const preview = surfaces[i];
+      try {
+        const result = await preview.webview.postMessage(message);
+        if (!result) {
+          console.error(
+            `Failed to send message "${message.command}" to preview panel for ${sourceUri.fsPath}`,
+          );
+        }
+      } catch (error) {
+        console.error(error);
+      }
     }
   }
 
@@ -1241,19 +1505,7 @@ export class PreviewProvider {
   ) {
     const previews = this.getPreviews(sourceUri);
     if (previews) {
-      for (let i = 0; i < previews.length; i++) {
-        const preview = previews[i];
-        try {
-          const result = await preview.webview.postMessage(message);
-          if (!result) {
-            console.error(
-              `Failed to send message "${message.command}" to preview panel for ${sourceUri.fsPath}`,
-            );
-          }
-        } catch (error) {
-          console.error(error);
-        }
-      }
+      await this.postMessageToSurfaces(previews, sourceUri, message);
     }
   }
 
@@ -1302,12 +1554,17 @@ export class PreviewProvider {
     return PreviewProvider.singlePreviewLocked;
   }
 
-  private getPreviewTabTitle(sourceUri: Uri, locked = false): string {
+  private getPreviewTabTitle(
+    sourceUri: Uri,
+    locked = false,
+    diff = false,
+  ): string {
     const showPrefix =
       getMPEConfig<boolean>('showPreviewTabTitlePrefix') ?? true;
     return formatPreviewTabTitle(path.basename(sourceUri.fsPath), {
       showPrefix,
       locked,
+      diff,
     });
   }
 
@@ -1318,6 +1575,7 @@ export class PreviewProvider {
       panel.title = this.getPreviewTabTitle(
         sourceUri,
         PreviewProvider.singlePreviewLocked,
+        this.previewToDiffSourceMap.has(panel),
       );
     }
   }
@@ -1364,19 +1622,6 @@ export class PreviewProvider {
 
     // not presentation mode — run async but guard against stale renders
     (async () => {
-      let document: vscode.TextDocument;
-      try {
-        document = await vscode.workspace.openTextDocument(sourceUri);
-      } catch (error) {
-        console.error(error);
-        return;
-      }
-
-      // Check again after the await in case the user switched files
-      if (!this.isSinglePreviewTarget(sourceUri)) {
-        return;
-      }
-
       // Stamp this render so we can discard overtaken results
       const renderRequestId = ++this.renderRequestSeq;
       this.latestRenderRequestBySourceUri.set(
@@ -1384,37 +1629,6 @@ export class PreviewProvider {
         renderRequestId,
       );
 
-      // Prefer disk content when the buffer has no unsaved edits, so that
-      // external file modifications (e.g. across the WSL boundary or by
-      // notepad.exe) propagate to the preview even when VSCode did not
-      // refresh its cached TextDocument. Reads happen after the stamp so the
-      // existing stale-render guard below still discards us if a newer
-      // updateMarkdown overtakes during the disk read.
-      let text = document.getText();
-      if (!document.isDirty) {
-        try {
-          const data = await vscode.workspace.fs.readFile(sourceUri);
-          text = Buffer.from(data).toString('utf-8');
-        } catch {
-          // Fall back to the cached document content on read failure.
-        }
-      }
-
-      // If we're showing a translation, use the translated markdown instead
-      // of the editor's original content so live updates don't clobber it.
-      const translationOverride = this.translatedMarkdownOverrides.get(
-        sourceUri.toString(),
-      );
-      if (translationOverride !== undefined) {
-        text = translationOverride;
-      }
-      // The webview matches preview text against this markdown for
-      // text-level scroll sync and click-to-reveal, so it must carry the
-      // editor's true columns: the checkbox transform replaces `[ ]` with
-      // a ~175-char <input> tag, which would shift every later column on
-      // a task line. The rendered `html` below keeps the transform.
-      const markdownForSourceMap = text;
-      text = this.previewMarkdown(sourceUri, text);
       await this.postMessageToPreview(sourceUri, {
         command: 'startParsingMarkdown',
       });
@@ -1424,83 +1638,273 @@ export class PreviewProvider {
         return;
       }
 
-      let lastError: unknown = undefined;
-      for (let i = 0; i < currentPreviews.length; i++) {
-        try {
-          const preview = currentPreviews[i];
-          const {
-            html,
-            tocHTML,
-            JSAndCssFiles: jsAndCssFiles,
-            yamlConfig,
-          } = await engine.parseMD(text, {
-            isForPreview: true,
-            useRelativeFilePath: false,
-            hideFrontMatter: false,
-            triggeredBySave,
-            vscodePreviewPanel: asCrossnoteWebviewPanel(preview, sourceUri),
-          });
-
-          // Discard if a newer render has taken over for this sourceUri or the
-          // single-preview target changed while parseMD was running
-          if (!this.isSinglePreviewTarget(sourceUri)) {
-            return;
-          }
-          if (
-            this.latestRenderRequestBySourceUri.get(sourceUri.toString()) !==
-            renderRequestId
-          ) {
-            return;
-          }
-
-          // check jsAndCssFiles
-          const normalizedResources = this.normalizeResourceList(jsAndCssFiles);
-          const previousResources = this.normalizeResourceList(
-            this.jsAndCssFilesMaps[sourceUri.toString()],
-          );
-          if (
-            JSON.stringify(normalizedResources) !==
-              JSON.stringify(previousResources) ||
-            yamlConfig['isPresentationMode']
-          ) {
-            this.jsAndCssFilesMaps[sourceUri.toString()] = normalizedResources;
-            // restart iframe
-            this.refreshPreview(sourceUri);
-          } else {
-            await this.postMessageToPreview(sourceUri, {
-              command: 'updateHtml',
-              markdown: markdownForSourceMap,
-              html,
-              tocHTML,
-              totalLineCount: document.lineCount,
-              sourceUri: sourceUri.toString(),
-              sourceScheme: sourceUri.scheme,
-              id: yamlConfig.id || '',
-              class:
-                (yamlConfig.class || '') +
-                ` ${
-                  this.getNotebooksManager().systemColorScheme === 'dark'
-                    ? 'system-dark'
-                    : 'system-ligtht'
-                } ${
-                  this.getNotebooksManager().getEditorColorScheme() === 'dark'
-                    ? 'editor-dark'
-                    : 'editor-light'
-                } ${isVSCodeWebExtension() ? 'vscode-web-extension' : ''}`,
-            });
-          }
-          return;
-        } catch (error) {
-          lastError = error;
-          continue;
+      const normalSurfaces: PreviewSurface[] = [];
+      const diffEntries: Array<{
+        surface: PreviewSurface;
+        diffSource: DiffPair;
+      }> = [];
+      for (const surface of currentPreviews) {
+        const diffSource = this.previewToDiffSourceMap.get(surface);
+        if (diffSource) {
+          diffEntries.push({ surface, diffSource });
+        } else {
+          normalSurfaces.push(surface);
         }
       }
 
-      if (lastError) {
-        vscode.window.showErrorMessage(String(lastError));
-        console.error(lastError);
+      const themeClasses = ` ${
+        this.getNotebooksManager().systemColorScheme === 'dark'
+          ? 'system-dark'
+          : 'system-ligtht'
+      } ${
+        this.getNotebooksManager().getEditorColorScheme() === 'dark'
+          ? 'editor-dark'
+          : 'editor-light'
+      } ${isVSCodeWebExtension() ? 'vscode-web-extension' : ''}`;
+
+      if (normalSurfaces.length > 0) {
+        let document: vscode.TextDocument;
+        let text: string;
+        try {
+          ({ document, text } = await this.readDocumentText(sourceUri));
+        } catch (error) {
+          console.error(error);
+          return;
+        }
+
+        if (
+          !this.isSinglePreviewTarget(sourceUri) ||
+          this.latestRenderRequestBySourceUri.get(sourceUri.toString()) !==
+            renderRequestId
+        ) {
+          return;
+        }
+
+        // If we're showing a translation, use the translated markdown instead
+        // of the editor's original content so live updates don't clobber it.
+        const translationOverride = this.translatedMarkdownOverrides.get(
+          sourceUri.toString(),
+        );
+        if (translationOverride !== undefined) {
+          text = translationOverride;
+        }
+        // The webview matches preview text against this markdown for
+        // text-level scroll sync and click-to-reveal, so it must carry the
+        // editor's true columns: the checkbox transform replaces `[ ]` with
+        // a ~175-char <input> tag, which would shift every later column on
+        // a task line. The rendered `html` below keeps the transform.
+        const markdownForSourceMap = text;
+        text = this.previewMarkdown(sourceUri, text);
+
+        let lastError: unknown = undefined;
+        let renderedNormal = false;
+        for (let i = 0; i < normalSurfaces.length; i++) {
+          try {
+            const preview = normalSurfaces[i];
+            const {
+              html,
+              tocHTML,
+              JSAndCssFiles: jsAndCssFiles,
+              yamlConfig,
+            } = await engine.parseMD(text, {
+              isForPreview: true,
+              useRelativeFilePath: false,
+              hideFrontMatter: false,
+              triggeredBySave,
+              vscodePreviewPanel: asCrossnoteWebviewPanel(preview, sourceUri),
+            });
+
+            // Discard if a newer render has taken over for this sourceUri or the
+            // single-preview target changed while parseMD was running
+            if (
+              !this.isSinglePreviewTarget(sourceUri) ||
+              this.latestRenderRequestBySourceUri.get(sourceUri.toString()) !==
+                renderRequestId
+            ) {
+              return;
+            }
+
+            // check jsAndCssFiles
+            const normalizedResources =
+              this.normalizeResourceList(jsAndCssFiles);
+            const previousResources = this.normalizeResourceList(
+              this.jsAndCssFilesMaps[sourceUri.toString()],
+            );
+            if (
+              JSON.stringify(normalizedResources) !==
+                JSON.stringify(previousResources) ||
+              yamlConfig['isPresentationMode']
+            ) {
+              this.jsAndCssFilesMaps[sourceUri.toString()] =
+                normalizedResources;
+              // restart iframe
+              for (const surface of normalSurfaces) {
+                await this.refreshPreviewSurface(surface, sourceUri);
+              }
+            } else {
+              await this.postMessageToSurfaces(normalSurfaces, sourceUri, {
+                command: 'updateHtml',
+                markdown: markdownForSourceMap,
+                html,
+                tocHTML,
+                totalLineCount: document.lineCount,
+                sourceUri: sourceUri.toString(),
+                sourceScheme: sourceUri.scheme,
+                id: yamlConfig.id || '',
+                class: (yamlConfig.class || '') + themeClasses,
+              });
+            }
+            renderedNormal = true;
+            break;
+          } catch (error) {
+            lastError = error;
+            continue;
+          }
+        }
+
+        if (!renderedNormal && lastError) {
+          vscode.window.showErrorMessage(String(lastError));
+          console.error(lastError);
+        }
+      }
+
+      for (const { surface, diffSource } of diffEntries) {
+        try {
+          const [originalSide, modifiedSide] = await Promise.all([
+            this.readDocumentText(diffSource.originalUri),
+            this.readDocumentText(diffSource.modifiedUri),
+          ]);
+          const markdownForSourceMap = modifiedSide.text;
+          const originalInput = this.previewMarkdown(
+            sourceUri,
+            originalSide.text,
+          );
+          const modifiedInput = this.previewMarkdown(
+            sourceUri,
+            modifiedSide.text,
+          );
+          const diffOutput = await engine.parseDiffMD(
+            originalInput,
+            modifiedInput,
+            {
+              isForPreview: true,
+              useRelativeFilePath: false,
+              hideFrontMatter: false,
+              triggeredBySave,
+              vscodePreviewPanel: asCrossnoteWebviewPanel(surface, sourceUri),
+            },
+          );
+
+          if (
+            !this.isSinglePreviewTarget(sourceUri) ||
+            this.latestRenderRequestBySourceUri.get(sourceUri.toString()) !==
+              renderRequestId
+          ) {
+            return;
+          }
+          if (
+            !isSameDiffPair(
+              this.previewToDiffSourceMap.get(surface),
+              diffSource,
+            )
+          ) {
+            continue;
+          }
+
+          const normalizedResources = this.normalizeResourceList(
+            diffOutput.JSAndCssFiles,
+          );
+          const previousResources = this.normalizeResourceList(
+            this.jsAndCssFilesMaps[sourceUri.toString()],
+          );
+          const nextIsDiff = !diffOutput.diffFallbackReason;
+          const prevIsDiff = this.previewDiffIsActiveMap.get(surface) ?? false;
+          if (
+            JSON.stringify(normalizedResources) !==
+              JSON.stringify(previousResources) ||
+            diffOutput.yamlConfig['isPresentationMode'] ||
+            nextIsDiff !== prevIsDiff
+          ) {
+            this.jsAndCssFilesMaps[sourceUri.toString()] = normalizedResources;
+            await this.refreshPreviewSurface(surface, sourceUri);
+          } else {
+            await this.postMessageToSurfaces([surface], sourceUri, {
+              command: 'updateHtml',
+              markdown: markdownForSourceMap,
+              html: diffOutput.html,
+              tocHTML: diffOutput.tocHTML,
+              totalLineCount: modifiedSide.document.lineCount,
+              sourceUri: sourceUri.toString(),
+              sourceScheme: sourceUri.scheme,
+              id: diffOutput.yamlConfig.id || '',
+              class: (diffOutput.yamlConfig.class || '') + themeClasses,
+            });
+          }
+        } catch (error) {
+          vscode.window.showErrorMessage(String(error));
+          console.error(error);
+        }
       }
     })();
+  }
+
+  private async refreshPreviewSurface(
+    surface: PreviewSurface,
+    sourceUri: Uri,
+  ): Promise<void> {
+    const document = this.previewToDocumentMap.get(surface);
+    if (!document) {
+      return;
+    }
+
+    const diffSource = getMPEConfig<boolean>('enableDiffPreview')
+      ? this.previewToDiffSourceMap.get(surface)
+      : undefined;
+
+    // Force re-reading from disk so manual refresh works even when the file
+    // was modified by an external editor (e.g. across the WSL boundary, or
+    // by notepad.exe) and VSCode did not pick up the change. Skip when the
+    // buffer has unsaved edits — those would otherwise be overwritten by
+    // the older on-disk content. Diff surfaces read each side via
+    // `readDocumentText`, which applies the same guard per side.
+    let inputStringOverride: string | undefined;
+    if (
+      !diffSource &&
+      !document.isDirty &&
+      this.canRefreshFromDisk(sourceUri)
+    ) {
+      try {
+        const data = await vscode.workspace.fs.readFile(sourceUri);
+        inputStringOverride = Buffer.from(data).toString('utf-8');
+      } catch {
+        // Fall back to the cached document content on read failure.
+      }
+    }
+
+    if (isWebviewPanel(surface)) {
+      await this.initPreview({
+        sourceUri,
+        document,
+        inputStringOverride,
+        diffSource,
+        // Refresh the exact panel found above: in single-preview mode,
+        // omitting the panel would redirect a custom editor's refresh into
+        // the shared single-preview panel.
+        webviewPanel: surface,
+        viewOptions: {
+          viewColumn: surface.viewColumn ?? vscode.ViewColumn.One,
+          preserveFocus: true,
+        },
+      });
+    } else {
+      await this.initSidePanelPreview({
+        webviewView: surface,
+        sourceUri,
+        document,
+        inputStringOverride,
+        diffSource,
+      });
+    }
   }
 
   private async refreshPreviewPanel(sourceUri: Uri | null) {
@@ -1511,50 +1915,15 @@ export class PreviewProvider {
     for (const [surface, document] of Array.from(this.previewToDocumentMap)) {
       if (
         !surface ||
-        !isMarkdownFile(document) ||
+        (!isMarkdownFile(document) &&
+          !this.previewToDiffSourceMap.has(surface)) ||
         !document.uri ||
         !isSameUri(document.uri, sourceUri)
       ) {
         continue;
       }
 
-      // Force re-reading from disk so manual refresh works even when the file
-      // was modified by an external editor (e.g. across the WSL boundary, or
-      // by notepad.exe) and VSCode did not pick up the change. Skip when the
-      // buffer has unsaved edits — those would otherwise be overwritten by
-      // the older on-disk content.
-      let inputStringOverride: string | undefined;
-      if (!document.isDirty) {
-        try {
-          const data = await vscode.workspace.fs.readFile(sourceUri);
-          inputStringOverride = Buffer.from(data).toString('utf-8');
-        } catch {
-          // Fall back to the cached document content on read failure.
-        }
-      }
-
-      if (isWebviewPanel(surface)) {
-        await this.initPreview({
-          sourceUri,
-          document,
-          inputStringOverride,
-          // Refresh the exact panel found above: in single-preview mode,
-          // omitting the panel would redirect a custom editor's refresh into
-          // the shared single-preview panel.
-          webviewPanel: surface,
-          viewOptions: {
-            viewColumn: surface.viewColumn ?? vscode.ViewColumn.One,
-            preserveFocus: true,
-          },
-        });
-      } else {
-        await this.initSidePanelPreview({
-          webviewView: surface,
-          sourceUri,
-          document,
-          inputStringOverride,
-        });
-      }
+      await this.refreshPreviewSurface(surface, sourceUri);
     }
   }
 
