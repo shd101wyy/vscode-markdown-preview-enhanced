@@ -16,9 +16,9 @@ import {
 } from './current-preview-source';
 import { hashBlock, splitMarkdownBlocks } from './markdown-blocks';
 import {
+  blockLinesOf,
   mathDelimitersOf,
   renderTaskCheckboxes,
-  verbatimLinesOf,
 } from './task-checkbox';
 import NotebooksManager from './notebooks-manager';
 import {
@@ -1324,8 +1324,8 @@ export class PreviewProvider {
 
   /**
    * Markdown actually sent to the preview renderer. Task markers become
-   * checkbox inputs, outside the math the notebook renders and the lines
-   * markdown-it shows as written. A translation is left alone: its offsets
+   * checkbox inputs, outside the math the notebook renders and the code
+   * its markdown-it shows as written. A translation is left alone: its offsets
    * would not match the source document a click edits.
    */
   private previewMarkdown(sourceUri: Uri, markdown: string): string {
@@ -1339,7 +1339,7 @@ export class PreviewProvider {
     return renderTaskCheckboxes(
       markdown,
       mathDelimitersOf(notebook?.config),
-      notebook ? verbatimLinesOf(notebook.md, markdown) : undefined,
+      notebook ? blockLinesOf(notebook.md, markdown) : undefined,
     );
   }
 

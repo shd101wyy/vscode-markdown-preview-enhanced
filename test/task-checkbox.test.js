@@ -29,7 +29,7 @@ const MPE_MATH = {
 
 let renderTaskCheckboxes;
 let mathDelimitersOf;
-let verbatimLinesOf;
+let blockLinesOf;
 let toggleTaskCheckboxLine;
 let tmpFile;
 
@@ -67,7 +67,7 @@ suite('task checkboxes', function () {
     const loaded = require(tmpFile);
     renderTaskCheckboxes = loaded.renderTaskCheckboxes;
     mathDelimitersOf = loaded.mathDelimitersOf;
-    verbatimLinesOf = loaded.verbatimLinesOf;
+    blockLinesOf = loaded.blockLinesOf;
     toggleTaskCheckboxLine = loaded.toggleTaskCheckboxLine;
   });
 
@@ -403,7 +403,7 @@ suite('task checkboxes', function () {
       const scanned = renderTaskCheckboxes(
         markdown,
         MPE_MATH,
-        verbatimLinesOf(notebook.md, markdown),
+        blockLinesOf(notebook.md, markdown),
       );
       // Before the fix the code block read `code with <input …> here`, and
       // the other two held a checkbox element.
@@ -463,6 +463,19 @@ suite('task checkboxes', function () {
       ['<code>a [x]\n```\n[ ] in a fence\n```\nafter [ ]', 1],
       // An opener written inside a line ends with its paragraph.
       ['use \\[ to escape\n<pre>b [x]</pre>\n[x] after', 1],
+      // A `:::` fence of code or of a diagram is code; of anything else, a div of markdown.
+      [':::mermaid\ngraph TD\nA --> B[x]\n:::\n\nafter [ ]', 1],
+      [':::puml\n[x] -> [ ]\n:::\n', 0],
+      [':::python\na [x] b\n:::\n', 1],
+      // The paragraph of an element left open ends where markdown-it
+      // begins a block, with or without a blank line before it.
+      ['see <code>a [x]\ncontinued [ ] here\n\nafter [ ]', 1],
+      ['see <code>a [x]\n### heading\n[ ] after', 1],
+      ['see <code>a [x]\n***\n[ ] after', 1],
+      ['see <code>a [x]\n- item [ ]\n', 1],
+      ['see <code>a [x]\n> quote [ ]\n', 1],
+      ['> see <code>a [x]\n>\n> more [ ]', 1],
+      ['use \\[ to escape\n### heading\n[x] after', 1],
     ];
     try {
       const notebook = await Notebook.init({
@@ -476,7 +489,7 @@ suite('task checkboxes', function () {
         const scanned = renderTaskCheckboxes(
           markdown,
           MPE_MATH,
-          verbatimLinesOf(notebook.md, markdown),
+          blockLinesOf(notebook.md, markdown),
         );
         const page = notebook.renderMarkdown(scanned);
         assert.strictEqual(

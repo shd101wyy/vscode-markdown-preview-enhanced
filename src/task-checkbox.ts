@@ -22,11 +22,12 @@
  * swallow the rest of the note. A notebook that renders no math has none
  * to skip (`mathDelimitersOf`).
  *
- * Code is not touched either. The lines markdown-it shows as it finds them
- * — an indented code block, a raw HTML block — are left to it
- * (`verbatimLinesOf`), since markdown is not read inside them; and the text
- * of an inline `<code>` or `<pre>` is left as written, up to its closing tag
- * within the paragraph.
+ * Code is not touched either. The lines the notebook's markdown-it shows as
+ * it finds them — an indented code block, a raw HTML block, a `:::` fence of
+ * code or of a diagram — are left to it (`blockLinesOf`), since markdown is
+ * not read inside them; and the text of an inline `<code>` or `<pre>` is
+ * left as written, up to its closing tag within the paragraph, which ends
+ * where markdown-it begins a block, at a blank line or at a fence.
  */
 
 import type { Notebook, NotebookConfig } from 'crossnote';
@@ -130,27 +131,37 @@ export function mathDelimitersOf(
   };
 }
 
+/** What the notebook's markdown-it says about the lines of a note. */
+export interface BlockLines {
+  /** Lines it shows as written: an indented code block, a raw HTML block, a `:::` fence of code or of a diagram. Markdown is not read inside them. */
+  verbatim: ReadonlySet<number>;
+  /** Lines where a block of the page begins: the paragraph of the line before ends there. */
+  beginnings: ReadonlySet<number>;
+}
+
 /**
- * The lines of `markdown` (counted from 1) that markdown-it shows as it
- * finds them: an indented code block, a raw HTML block. Markdown is not read
- * inside them, so the scan leaves a marker there as written.
+ * The lines of `markdown` (counted from 1) that the notebook's markdown-it
+ * shows as it finds them, and those where it begins a block.
  */
-export function verbatimLinesOf(
-  md: Notebook['md'],
-  markdown: string,
-): Set<number> {
-  const lines = new Set<number>();
+export function blockLinesOf(md: Notebook['md'], markdown: string): BlockLines {
+  const verbatim = new Set<number>();
+  const beginnings = new Set<number>();
   for (const token of md.parse(markdown, {})) {
-    const isVerbatim =
-      token.type === 'code_block' || token.type === 'html_block';
-    if (!isVerbatim || !token.map) {
+    if (!token.map) {
       continue;
     }
-    for (let line = token.map[0] + 1; line <= token.map[1]; line += 1) {
-      lines.add(line);
+    beginnings.add(token.map[0] + 1);
+    const isShownAsWritten =
+      token.type === 'code_block' ||
+      token.type === 'html_block' ||
+      token.type === 'colon_fence';
+    if (isShownAsWritten) {
+      for (let line = token.map[0] + 1; line <= token.map[1]; line += 1) {
+        verbatim.add(line);
+      }
     }
   }
-  return lines;
+  return { verbatim, beginnings };
 }
 
 /**
@@ -167,12 +178,12 @@ function closingTag(line: string, name: string, from: number): number {
  * Replace task markers in `markdown` with checkbox `<input>` elements.
  * The source file is not changed; `data-checkbox-offset` is the index of
  * `[` on that source line so a click can edit the right token. The lines of
- * `verbatim` (`verbatimLinesOf`) are left as they are.
+ * `lines` (`blockLinesOf`) are left as they are.
  */
 export function renderTaskCheckboxes(
   markdown: string,
   math: MathDelimiters = {},
-  verbatim?: ReadonlySet<number>,
+  lines?: BlockLines,
 ): string {
   if (!markdown) {
     return markdown;
@@ -224,10 +235,12 @@ export function renderTaskCheckboxes(
       out += line + newline;
     } else {
       const opened = openingFence(line);
-      const asWritten = verbatim?.has(lineNo) ?? false;
-      // A blank line, a fence or a block markdown-it shows as written ends
-      // the paragraph an opener was written in.
-      if (opened || asWritten || !line.trim()) {
+      const asWritten = lines?.verbatim.has(lineNo) ?? false;
+      const begins = lines?.beginnings.has(lineNo) ?? false;
+      // A blank line, a fence or a line where markdown-it begins a block
+      // — one it shows as written is one — ends the paragraph an opener
+      // was written in.
+      if (opened || begins || !line.trim()) {
         if (state.mathBounded) {
           state.mathClose = null;
         }
