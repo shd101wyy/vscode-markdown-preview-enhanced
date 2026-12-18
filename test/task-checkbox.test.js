@@ -9,6 +9,7 @@
  */
 
 const assert = require('assert');
+const os = require('os');
 const path = require('path');
 const fs = require('fs');
 const esbuild = require('esbuild');
@@ -164,6 +165,153 @@ suite('task checkboxes', function () {
       toggleTaskCheckboxLine('real [ ]', 'real [ ]'.indexOf('[ ]')),
       'real [x]',
     );
+  });
+
+  test('issue repro: a marker inside $…$ is not a checkbox (#2525)', function () {
+    const markdown = [
+      '$[x]$',
+      '',
+      '$\\mathbb E [x]$',
+      '',
+      '$$',
+      '[x]',
+      '$$',
+      '',
+      'real [ ]',
+    ].join('\n');
+    const html = renderTaskCheckboxes(markdown);
+    // Before the fix the first two formulas read
+    // `$<input type="checkbox" … checked>$`.
+    assert.ok(html.includes('$[x]$\n'));
+    assert.ok(html.includes('$\\mathbb E [x]$\n'));
+    assert.ok(html.includes('$$\n[x]\n$$'));
+    assert.strictEqual(html.match(/<input/g).length, 1);
+    assert.ok(html.includes('data-source-line="9"'));
+  });
+
+  test('leaves inline math on a line alone and checks the markers around it', function () {
+    for (const formula of [
+      '$[X]$',
+      '$x + [ ]$',
+      '$a\\$[x]b$',
+      '$$a + [x]$$ done',
+    ]) {
+      assert.strictEqual(renderTaskCheckboxes(formula), formula, formula);
+    }
+    const line = '[x] $a+b$ [ ]';
+    const html = renderTaskCheckboxes(line);
+    assert.ok(html.includes('$a+b$'));
+    assert.ok(inputAt(html, 0).includes(' checked'));
+    assert.ok(inputAt(html, line.lastIndexOf('[ ]')));
+  });
+
+  test('still checks a marker between currency dollar signs', function () {
+    const row = '| Burger | $5 [x] | Pizza | $8 [ ] |';
+    const html = renderTaskCheckboxes(row);
+    assert.ok(inputAt(html, row.indexOf('[x]')).includes(' checked'));
+    assert.ok(inputAt(html, row.indexOf('[ ]')));
+    for (const prose of [
+      'R$ 10 [x]',
+      '$HOME or $PATH [x]',
+      '$x $ [x]',
+      '$5 [ ] $10',
+      '$5$ [ ]',
+      'cm$^{-3}$ [ ]',
+      '\\$[x]\\$',
+    ]) {
+      const output = renderTaskCheckboxes(prose);
+      assert.strictEqual(
+        output.match(/<input/g).length,
+        1,
+        `${prose}: ${output}`,
+      );
+      assert.ok(inputAt(output, prose.search(/\[[ xX]\]/)), prose);
+    }
+  });
+
+  test('follows the math delimiters of the notebook config', function () {
+    const math = {
+      block: [
+        ['$$', '$$'],
+        ['\\[', '\\]'],
+      ],
+      inline: [
+        ['$', '$'],
+        ['\\(', '\\)'],
+      ],
+    };
+    const lines = [
+      '\\[',
+      '\\mathbb E [x]',
+      '\\]',
+      '',
+      '\\( [ ] \\)',
+      '',
+      'done [x]',
+    ];
+    const markdown = lines.join('\n');
+    const html = renderTaskCheckboxes(markdown, math);
+    assert.ok(html.startsWith(lines.slice(0, 6).join('\n')), html);
+    assert.ok(inputAt(html, 5).includes('data-source-line="7"'));
+    // Without them on the list they are prose, and the markers are checked.
+    const plain = renderTaskCheckboxes(markdown);
+    assert.ok(plain.includes('\\[\n\\mathbb E <input'), plain);
+    assert.ok(plain.includes('\\( <input'), plain);
+    assert.strictEqual(plain.match(/<input/g).length, 3);
+  });
+
+  test('agrees with crossnote on whether a marker is inside math', async function () {
+    // `isDollarMathSpan` in src/dollar-math-span.ts is a copy of crossnote's
+    // rule: crossnote's own parser is asked for each sample, so the two
+    // cannot drift apart unnoticed — a crossnote that decides differently
+    // (after a pin bump) fails here, and the copy is replaced by its export.
+    const { Notebook } = require('crossnote');
+    const notebookPath = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'mpe-task-checkbox-'),
+    );
+    try {
+      const notebook = await Notebook.init({ notebookPath, config: {} });
+      const samples = [
+        '$[x]$',
+        '$\\mathbb E [X]$',
+        '$ [ ] $',
+        '$x + [ ]$',
+        '$a\\$[x]b$',
+        '$$a + [ ]$$',
+        'R$ 10 [x]',
+        '$HOME or $PATH [x]',
+        '$x $ [x]',
+        '$5 [ ] $10',
+        'US$ 5,00 [ ]',
+        'cm$^{-3}$ [ ]',
+        '\\$[x]\\$',
+        'H$_2$O [x]',
+        // One sample per clause of the rule.
+        'R$a+b [x]$',
+        '$5 [x]$',
+        '$x [x] $',
+        '$[x]$5',
+        '\\$x [x] y$',
+      ];
+      for (const line of samples) {
+        const html = notebook.renderMarkdown(line);
+        const formulas = [
+          ...html.matchAll(/annotation encoding="application\/x-tex">([^<]*)/g),
+        ].map((match) => match[1]);
+        const at = line.search(/\[[ xX]\]/);
+        const inMath = formulas.some((formula) =>
+          formula.includes(line.slice(at, at + 3)),
+        );
+        const checked = renderTaskCheckboxes(line).includes('<input');
+        assert.strictEqual(
+          checked,
+          !inMath,
+          `${JSON.stringify(line)}: crossnote ${inMath ? 'renders' : 'leaves'} the marker ${inMath ? 'inside math' : 'in prose'}`,
+        );
+      }
+    } finally {
+      fs.rmSync(notebookPath, { recursive: true, force: true });
+    }
   });
 
   test('checks [ ] and clears [x] and [X]', function () {

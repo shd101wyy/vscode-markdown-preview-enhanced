@@ -1320,8 +1320,9 @@ export class PreviewProvider {
 
   /**
    * Markdown actually sent to the preview renderer. Task markers become
-   * checkbox inputs. A translation is left alone: its offsets would not
-   * match the source document a click edits.
+   * checkbox inputs, outside the math of the notebook's delimiters. A
+   * translation is left alone: its offsets would not match the source
+   * document a click edits.
    */
   private previewMarkdown(sourceUri: Uri, markdown: string): string {
     const translation = this.translatedMarkdownOverrides.get(
@@ -1330,7 +1331,12 @@ export class PreviewProvider {
     if (translation !== undefined && markdown === translation) {
       return markdown;
     }
-    return renderTaskCheckboxes(markdown);
+    const { mathBlockDelimiters, mathInlineDelimiters } =
+      this.notebook?.config ?? {};
+    return renderTaskCheckboxes(markdown, {
+      block: mathBlockDelimiters,
+      inline: mathInlineDelimiters,
+    });
   }
 
   public updateMarkdown(sourceUri: Uri, triggeredBySave?: boolean) {

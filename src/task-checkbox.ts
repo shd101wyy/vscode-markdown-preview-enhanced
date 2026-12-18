@@ -9,12 +9,36 @@
  * `[/]` and `[-]` are left as text — they are not task markers in that
  * plugin or in GFM, and a single character in brackets shows up in
  * ordinary prose.
+ *
+ * Math is skipped as crossnote reads it: a block pair such as `$$…$$` runs
+ * from its opener to its closer, on to the following lines when the line
+ * has none, and an inline pair such as `$…$` has to open and close on one
+ * line — where a paragraph ends is not visible from the line, and crossnote
+ * closes one on a later line of the same paragraph. Two `$` that are
+ * currency signs (`R$ 10`, `$HOME or $PATH`) are prose, and a marker
+ * between them is still a checkbox.
  */
+
+import { isDollarMathSpan } from './dollar-math-span';
 
 const TASK_MARKER = /^[ xX]$/;
 
+/** `NotebookConfig.mathBlockDelimiters` and `mathInlineDelimiters`. */
+export interface MathDelimiters {
+  block?: string[][];
+  inline?: string[][];
+}
+
+interface MathPair {
+  open: string;
+  close: string;
+  /** A block pair with no closer on its line goes on to the next line. */
+  block: boolean;
+}
+
 interface ScanState {
-  inMath: boolean;
+  /** The closer of the math the scan is inside, or null outside math. */
+  mathClose: string | null;
   inComment: boolean;
 }
 
@@ -24,22 +48,61 @@ interface Fence {
 }
 
 /**
+ * The delimiter pairs to skip — a block pair before an inline one, as
+ * crossnote's math rules try them — with crossnote's defaults for a config
+ * that lists none.
+ */
+function mathPairs(math: MathDelimiters): MathPair[] {
+  const pair =
+    (block: boolean) =>
+    ([open, close]: string[]) => ({
+      open,
+      close,
+      block,
+    });
+  return [
+    ...(math.block ?? [['$$', '$$']]).map(pair(true)),
+    ...(math.inline ?? [['$', '$']]).map(pair(false)),
+  ].filter(({ open, close }) => open && close);
+}
+
+/**
+ * Index of the first `close` at or after `from`, skipping the character
+ * after a backslash as crossnote's math rules do; -1 when there is none.
+ */
+function findCloser(line: string, from: number, close: string): number {
+  for (let i = from; i < line.length; i += 1) {
+    if (line.startsWith(close, i)) {
+      return i;
+    }
+    if (line[i] === '\\') {
+      i += 1;
+    }
+  }
+  return -1;
+}
+
+/**
  * Replace task markers in `markdown` with checkbox `<input>` elements.
  * The source file is not changed; `data-checkbox-offset` is the index of
  * `[` on that source line so a click can edit the right token.
  */
-export function renderTaskCheckboxes(markdown: string): string {
+export function renderTaskCheckboxes(
+  markdown: string,
+  math: MathDelimiters = {},
+): string {
   if (!markdown) {
     return markdown;
   }
 
+  const pairs = mathPairs(math);
   let out = '';
   let i = 0;
   let lineNo = 0;
   let fence: Fence | null = null;
   let inFrontMatter = false;
   let frontDelim: string | null = null;
-  const state: ScanState = { inMath: false, inComment: false };
+  const state: ScanState = { mathClose: null, inComment: false };
 
   while (i <= markdown.length) {
     const nl = markdown.indexOf('\n', i);
@@ -77,7 +140,7 @@ export function renderTaskCheckboxes(markdown: string): string {
         fence = opened;
         out += line + newline;
       } else {
-        out += transformLine(line, lineNo, state) + newline;
+        out += transformLine(line, lineNo, state, pairs) + newline;
       }
     }
 
@@ -182,7 +245,12 @@ function checkboxHtml(
   return `<input type="checkbox" class="${classes.join(' ')}" data-source-line="${lineNo}" data-checkbox-offset="${offset}" data-task-state="${state}"${checked ? ' checked' : ''}>`;
 }
 
-function transformLine(line: string, lineNo: number, state: ScanState): string {
+function transformLine(
+  line: string,
+  lineNo: number,
+  state: ScanState,
+  pairs: MathPair[],
+): string {
   let out = '';
   let i = 0;
   while (i < line.length) {
@@ -197,15 +265,16 @@ function transformLine(line: string, lineNo: number, state: ScanState): string {
       i += 1;
       continue;
     }
-    if (state.inMath) {
-      if (line.startsWith('$$', i)) {
-        state.inMath = false;
-        out += '$$';
-        i += 2;
-        continue;
+    if (state.mathClose !== null) {
+      const closer = findCloser(line, i, state.mathClose);
+      if (closer === -1) {
+        out += line.slice(i);
+        break;
       }
-      out += line[i];
-      i += 1;
+      const after = closer + state.mathClose.length;
+      out += line.slice(i, after);
+      i = after;
+      state.mathClose = null;
       continue;
     }
     if (line[i] === '`') {
@@ -235,11 +304,26 @@ function transformLine(line: string, lineNo: number, state: ScanState): string {
       i = end + 3;
       continue;
     }
-    if (line.startsWith('$$', i)) {
-      state.inMath = true;
-      out += '$$';
-      i += 2;
-      continue;
+    const pair = pairs.find(({ open }) => line.startsWith(open, i));
+    if (pair && !isEscaped(line, i)) {
+      const closer = findCloser(line, i + pair.open.length, pair.close);
+      // Two `$` are a formula only as `isDollarMathSpan` reads them.
+      const isMath =
+        closer !== -1 &&
+        (pair.open !== '$' ||
+          pair.close !== '$' ||
+          isDollarMathSpan(line, i, closer));
+      if (isMath) {
+        const after = closer + pair.close.length;
+        out += line.slice(i, after);
+        i = after;
+        continue;
+      }
+      if (closer === -1 && pair.block) {
+        state.mathClose = pair.close;
+        out += line.slice(i);
+        break;
+      }
     }
     if (line[i] === '<' && /[A-Za-z/!]/.test(line[i + 1] ?? '')) {
       const end = line.indexOf('>', i + 2);
