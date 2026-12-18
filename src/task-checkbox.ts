@@ -21,9 +21,16 @@
  * the scan leaves that math at a blank line, so one such opener cannot
  * swallow the rest of the note. A notebook that renders no math has none
  * to skip (`mathDelimitersOf`).
+ *
+ * Code is not touched either. The lines the notebook's markdown-it shows as
+ * it finds them — an indented code block, a raw HTML block, a `:::` fence of
+ * code or of a diagram — are left to it (`blockLinesOf`), since markdown is
+ * not read inside them; and the text of an inline `<code>` or `<pre>` is
+ * left as written, up to its closing tag within the paragraph, which ends
+ * where markdown-it begins a block, at a blank line or at a fence.
  */
 
-import type { NotebookConfig } from 'crossnote';
+import type { Notebook, NotebookConfig } from 'crossnote';
 
 import { isDollarMathSpan } from './dollar-math-span';
 
@@ -47,6 +54,8 @@ interface ScanState {
   mathClose: string | null;
   /** The math was opened inside a line, so a blank line ends it. */
   mathBounded: boolean;
+  /** An inline `<code>` or `<pre>` whose closing tag is on a later line. */
+  codeTag: string | null;
   inComment: boolean;
 }
 
@@ -122,14 +131,59 @@ export function mathDelimitersOf(
   };
 }
 
+/** What the notebook's markdown-it says about the lines of a note. */
+export interface BlockLines {
+  /** Lines it shows as written: an indented code block, a raw HTML block, a `:::` fence of code or of a diagram. Markdown is not read inside them. */
+  verbatim: ReadonlySet<number>;
+  /** Lines where a block of the page begins: the paragraph of the line before ends there. */
+  beginnings: ReadonlySet<number>;
+}
+
+/**
+ * The lines of `markdown` (counted from 1) that the notebook's markdown-it
+ * shows as it finds them, and those where it begins a block.
+ */
+export function blockLinesOf(md: Notebook['md'], markdown: string): BlockLines {
+  const verbatim = new Set<number>();
+  const beginnings = new Set<number>();
+  for (const token of md.parse(markdown, {})) {
+    if (!token.map) {
+      continue;
+    }
+    beginnings.add(token.map[0] + 1);
+    const isShownAsWritten =
+      token.type === 'code_block' ||
+      token.type === 'html_block' ||
+      token.type === 'colon_fence';
+    if (isShownAsWritten) {
+      for (let line = token.map[0] + 1; line <= token.map[1]; line += 1) {
+        verbatim.add(line);
+      }
+    }
+  }
+  return { verbatim, beginnings };
+}
+
+/**
+ * Index just after the closing tag of the HTML element `name` (`code`,
+ * `pre`) at or after `from`, as markdown-it reads one — of any case, with
+ * space before `>`; -1 when the line has none.
+ */
+function closingTag(line: string, name: string, from: number): number {
+  const match = new RegExp(`</${name}\\s*>`, 'i').exec(line.slice(from));
+  return match ? from + match.index + match[0].length : -1;
+}
+
 /**
  * Replace task markers in `markdown` with checkbox `<input>` elements.
  * The source file is not changed; `data-checkbox-offset` is the index of
- * `[` on that source line so a click can edit the right token.
+ * `[` on that source line so a click can edit the right token. The lines of
+ * `lines` (`blockLinesOf`) are left as they are.
  */
 export function renderTaskCheckboxes(
   markdown: string,
   math: MathDelimiters = {},
+  lines?: BlockLines,
 ): string {
   if (!markdown) {
     return markdown;
@@ -145,6 +199,7 @@ export function renderTaskCheckboxes(
   const state: ScanState = {
     mathClose: null,
     mathBounded: false,
+    codeTag: null,
     inComment: false,
   };
 
@@ -180,12 +235,21 @@ export function renderTaskCheckboxes(
       out += line + newline;
     } else {
       const opened = openingFence(line);
-      // A blank line or a fence ends the paragraph an opener was written in.
-      if (state.mathBounded && (opened || !line.trim())) {
-        state.mathClose = null;
+      const asWritten = lines?.verbatim.has(lineNo) ?? false;
+      const begins = lines?.beginnings.has(lineNo) ?? false;
+      // A blank line, a fence or a line where markdown-it begins a block
+      // — one it shows as written is one — ends the paragraph an opener
+      // was written in.
+      if (opened || begins || !line.trim()) {
+        if (state.mathBounded) {
+          state.mathClose = null;
+        }
+        state.codeTag = null;
       }
       if (opened) {
         fence = opened;
+      }
+      if (opened || asWritten) {
         out += line + newline;
       } else {
         out += transformLine(line, lineNo, state, pairs) + newline;
@@ -328,6 +392,17 @@ function transformLine(
       state.mathClose = null;
       continue;
     }
+    if (state.codeTag !== null) {
+      const closer = closingTag(line, state.codeTag, i);
+      if (closer === -1) {
+        out += line.slice(i);
+        break;
+      }
+      out += line.slice(i, closer);
+      i = closer;
+      state.codeTag = null;
+      continue;
+    }
     if (line[i] === '`') {
       let len = 1;
       while (line[i + len] === '`') {
@@ -386,8 +461,22 @@ function transformLine(
         out += line.slice(i);
         break;
       }
-      out += line.slice(i, end + 1);
+      const tag = line.slice(i, end + 1);
+      out += tag;
       i = end + 1;
+      // The text of `<code>` and `<pre>` is shown as written.
+      const code = /^<(code|pre)[\s>]/i.exec(tag);
+      if (code) {
+        const name = code[1];
+        const closer = closingTag(line, name, i);
+        if (closer === -1) {
+          state.codeTag = name;
+          out += line.slice(i);
+          break;
+        }
+        out += line.slice(i, closer);
+        i = closer;
+      }
       continue;
     }
     if (

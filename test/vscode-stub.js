@@ -396,6 +396,9 @@ const CROSSNOTE_STUB_SOURCE = `
             notebookPath,
             notes: {},
             config: {},
+            // The markdown-it of the stub shows no line as written; the
+            // scan with a real one is tested in task-checkbox.test.js.
+            md: { parse: () => [] },
             // What a notebook answers while it is asked about a file of its
             // directory: the stub has no disk.
             fs: {
