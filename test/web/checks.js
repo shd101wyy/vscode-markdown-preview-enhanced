@@ -727,8 +727,8 @@ module.exports = async function runChecks(workbench, { check, note, shot }) {
   // `enableDiffPreview` is on in the settings of the folder: a preview opened
   // while a diff editor is active is the inline diff of its two sides.
   await openFile('diff-new.md');
-  // "File: Compare Active File with..." asks for the file to compare with.
-  await command('File: Compare Active File with...');
+  // "File: Compare Active File With..." asks for the file to compare with.
+  await command('File: Compare Active File With...');
   await until(
     () =>
       workbench.evaluate(() => {
