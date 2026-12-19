@@ -350,6 +350,45 @@ suite('link schemes', function () {
       assert.deepStrictEqual(policies(), [['zotero'], ['zotero', 'obsidian']]);
     });
 
+    test('a change while a notebook is being opened is not lost', async () => {
+      const handlers = await activation();
+      const manager = managerBundle.PreviewProvider.notebooksManager;
+      const uri = managerBundle.Uri.file('/ws/a.md');
+      // The opening takes a while, as it does on a remote workspace.
+      let release;
+      let openings = 0;
+      setNotebookInit(async (args, init) => {
+        if (openings++ === 0) {
+          await new Promise((resolve) => {
+            release = resolve;
+          });
+        }
+        return notebookWithPolicy(args, init);
+      });
+      const opening = manager.getNotebook(uri);
+      await settle();
+      assert.strictEqual(recorder.notebookInits.length, 1);
+
+      // The user adds a scheme while the notebook is being opened.
+      setConfiguration({ additionalLinkSchemes: ['zotero', 'obsidian'] });
+      handlers.forEach((handler) =>
+        handler({
+          affectsConfiguration: (key) =>
+            key === 'markdown-preview-enhanced' ||
+            key === 'markdown-preview-enhanced.additionalLinkSchemes',
+        }),
+      );
+      release();
+      await settle();
+      const notebook = await opening;
+
+      assert.deepStrictEqual(notebook.securityPolicy, {
+        additionalLinkSchemes: ['zotero', 'obsidian'],
+      });
+      assert.deepStrictEqual(policies(), [['zotero'], ['zotero', 'obsidian']]);
+      assert.strictEqual(await manager.getNotebook(uri), notebook);
+    });
+
     test('a change of another setting keeps the notebooks', async () => {
       const handlers = await activation();
       const manager = managerBundle.PreviewProvider.notebooksManager;

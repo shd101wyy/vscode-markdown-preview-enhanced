@@ -67,6 +67,13 @@ class NotebooksManager {
    */
   private refusedLinkSchemesWarned: Set<string> = new Set();
 
+  /**
+   * How often the notebooks were forgotten (`forgetNotebooks`). An opening
+   * that spans it is not kept, as one that spans a change of trust is not:
+   * the notebook was made with the link schemes as they were.
+   */
+  private forgotten: number = 0;
+
   constructor(private context: vscode.ExtensionContext) {
     this.fileWatcher = new FileWatcher(this.context, this);
   }
@@ -109,7 +116,9 @@ class NotebooksManager {
    * crossnote reads then it reads as the workspace is trusted at that moment;
    * what a host hands a notebook while it is trusted stays with it (crossnote).
    * So a notebook whose opening spans a change of trust is not kept: it is
-   * opened again, as the workspace is trusted now.
+   * opened again, as the workspace is trusted now — and so is one whose
+   * opening spans the forgetting of the notebooks (`forgetNotebooks`), as
+   * the schemes of its links are then not the ones of the setting.
    */
   private async openNotebook(
     workspaceFolderUri: vscode.Uri,
@@ -118,8 +127,11 @@ class NotebooksManager {
     const notebookPath = workspaceFolderUri.toString();
     for (;;) {
       const trustedAsOpened = vscode.workspace.isTrusted;
-      const trustUnchanged = () =>
-        trustedAsOpened === vscode.workspace.isTrusted;
+      const forgottenAsOpened = this.forgotten;
+      // What was as the opening began is what it is still.
+      const asItWas = () =>
+        trustedAsOpened === vscode.workspace.isTrusted &&
+        forgottenAsOpened === this.forgotten;
       let notebook: Notebook;
       try {
         notebook = await this.initNotebook(
@@ -134,10 +146,10 @@ class NotebooksManager {
         this.failedNotebookPaths.add(notebookPath);
         throw error;
       }
-      if (trustUnchanged()) {
+      if (asItWas()) {
         this.notebooks.push(notebook);
         await this.applyConfig(notebook, uri);
-        if (trustUnchanged()) {
+        if (asItWas()) {
           return notebook;
         }
         this.notebooks = this.notebooks.filter((opened) => opened !== notebook);
@@ -317,6 +329,7 @@ class NotebooksManager {
 
   /** No notebook is kept: each is opened again with its next use. */
   private forgetNotebooks(): void {
+    this.forgotten += 1;
     this.notebooks = [];
     getAllPreviewProviders().forEach((provider) =>
       provider.forgetItsNotebook(),
