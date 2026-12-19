@@ -152,8 +152,8 @@ class NotebooksManager {
   /**
    * Make the notebook of a folder, keeping links of the schemes other
    * applications are reached by (`zotero://…`). The list is fixed as the
-   * notebook is made, so the setting takes effect in previews opened after a
-   * reload.
+   * notebook is made: a change of the setting opens the notebooks again
+   * (`openNotebooksAgain`).
    *
    * crossnote refuses a name that is not a scheme or is reserved — the whole
    * list, with a `TypeError` — and then no scheme is approved rather than no
