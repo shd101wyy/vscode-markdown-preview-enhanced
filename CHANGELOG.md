@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Features
+
+- **Opt-in inline Markdown diff preview** — adds `markdown-preview-enhanced.enableDiffPreview` (default: `false`). When enabled, opening a preview or auto-previewing while a Markdown diff editor is active renders an inline diff view (with `[Diff]` in the tab title and Side Panel description, live updates on edits to either side, presentation-mode fallback, and diff-aware "Open Source" reopening the diff editor), built on crossnote's `MarkdownEngine.parseDiffMD` ([#2530](https://github.com/shd101wyy/vscode-markdown-preview-enhanced/pull/2530) by @tallavi).
+
 ## [0.8.43] - 2026-12-19
 
 ### Features
