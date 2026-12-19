@@ -722,4 +722,86 @@ module.exports = async function runChecks(workbench, { check, note, shot }) {
     deck,
   );
   await shot('presentation');
+
+  // ---- 7. a diff preview ---------------------------------------------------
+  // `enableDiffPreview` is on in the settings of the folder: a preview opened
+  // while a diff editor is active is the inline diff of its two sides.
+  await openFile('diff-new.md');
+  // "File: Compare Active File with..." asks for the file to compare with.
+  await command('File: Compare Active File with...');
+  await until(
+    () =>
+      workbench.evaluate(() => {
+        const input = document.querySelector('.quick-input-widget input.input');
+        return input && input.offsetParent !== null ? input.value : null;
+      }),
+    (value) => typeof value === 'string',
+    10000,
+    100,
+  );
+  await workbench.keyboard.type('diff-old.md', { delay: 2 });
+  const other = await until(
+    () =>
+      workbench.evaluate(() => {
+        const row = document.querySelector(
+          '.quick-input-list .monaco-list-row',
+        );
+        if (!row) return null;
+        const label = (row.querySelector('.label-name') || {}).textContent;
+        if (label !== 'diff-old.md') return null;
+        const b = row.getBoundingClientRect();
+        return { x: b.left + 40, y: b.top + b.height / 2 };
+      }),
+    (p) => !!p,
+    8000,
+    100,
+  );
+  await workbench.mouse.click(other.x, other.y);
+  await until(
+    () => workbench.evaluate(EDITOR_GROUPS),
+    (groups) =>
+      groups.some((g) =>
+        g.tabs.some(
+          (t) => t.includes('diff-new.md') && t.includes('diff-old.md'),
+        ),
+      ),
+    20000,
+  );
+  await command('Markdown Preview Enhanced: Open Preview to the Side');
+  const DIFF_SHOWN = () => {
+    const root = document.querySelector('[data-for="preview"]');
+    return (
+      !!root &&
+      root.querySelectorAll('.mpe-diff-added').length >= 1 &&
+      root.querySelectorAll('.mpe-diff-removed').length >= 1
+    );
+  };
+  frame = await waitPreview(DIFF_SHOWN, undefined, 45000);
+  await sleep(1000);
+  const diff = await frame.evaluate(() => {
+    const root = document.querySelector('[data-for="preview"]');
+    const text = (selector) =>
+      Array.from(root.querySelectorAll(selector)).map((e) => e.innerText);
+    return {
+      added: root.querySelectorAll('.mpe-diff-added').length,
+      removed: root.querySelectorAll('.mpe-diff-removed').length,
+      ins: text('.mpe-diff-ins'),
+      del: text('.mpe-diff-del'),
+      title: null,
+    };
+  });
+  diff.title = (await workbench.evaluate(EDITOR_GROUPS)).find((g) =>
+    g.tabs.some((t) => /^Preview/.test(t)),
+  ).active;
+  note('the diff', diff);
+  check(
+    'the preview of a diff editor is the inline diff of its two sides, titled [Diff]',
+    /^Preview \[Diff\] diff-new\.md$/.test(diff.title) &&
+      diff.added === 1 &&
+      diff.removed === 1 &&
+      diff.ins.join(' ').includes('two') &&
+      diff.del.join(' ').includes('one'),
+    diff,
+  );
+  await shot('diff');
 };
