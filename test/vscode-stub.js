@@ -10,6 +10,7 @@
 const recorder = {
   commands: new Map(),
   executedCommands: [],
+  buildWikis: [],
   webviewViewProviders: new Map(),
   clipboard: { text: null },
   warnings: [],
@@ -38,6 +39,7 @@ const recorder = {
   reset() {
     this.commands = new Map();
     this.executedCommands = [];
+    this.buildWikis = [];
     this.webviewViewProviders = new Map();
     this.clipboard = { text: null };
     this.warnings = [];
@@ -493,6 +495,11 @@ const CROSSNOTE_STUB_SOURCE = `
     },
     ImageUploader: {},
     getDefaultNotebookConfig: () => ({}),
+    // What the wiki export is asked for; the build itself is crossnote's.
+    buildWiki: async (options) => {
+      globalThis.__vscodeStubRecorder.buildWikis.push(options);
+      return { html: '<html></html>', files: [], failures: [] };
+    },
     // A checkbox of a line, as crossnote toggles it: the marker at the
     // offset given, or else the first one of the line. The function itself
     // is crossnote's to test.
