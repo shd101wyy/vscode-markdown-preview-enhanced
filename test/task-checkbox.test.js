@@ -33,6 +33,10 @@ let blockLinesOf;
 let toggleTaskCheckboxLine;
 let tmpFile;
 
+function countOf(text, part) {
+  return text.split(part).length - 1;
+}
+
 function inputAt(html, offset) {
   const marker = `data-checkbox-offset="${offset}"`;
   assert.ok(html.includes(marker), `missing checkbox at offset ${offset}`);
@@ -572,6 +576,125 @@ suite('task checkboxes', function () {
           `${JSON.stringify(sample)}: crossnote ${inMath ? 'renders' : 'leaves'} the marker ${inMath ? 'inside math' : 'in prose'}`,
         );
       }
+    } finally {
+      fs.rmSync(notebookPath, { recursive: true, force: true });
+    }
+  });
+
+  test('agrees with crossnote on a marker in a formula that runs over a line break', async function () {
+    // The lines of the parser say where a block ends: an inline pair that
+    // does not close on its line is looked for up to there, as crossnote's
+    // rule reads one; a `$$` that starts a line and never closes is prose.
+    // For every sample: the checkboxes the scan makes are the markers that
+    // crossnote leaves in prose, and no formula of the page shows a tag.
+    const { Notebook } = require('crossnote');
+    const notebookPath = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'mpe-task-checkbox-'),
+    );
+    const samples = [
+      'The sum $a +\n[ ] b$ is odd.',
+      'The sum \\(a +\n[ ] b\\) is odd.',
+      '> the sum $a +\n> [ ] b$ end',
+      '- the sum $a +\n  [ ] b$ end',
+      'x $a\n[ ] b\n[ ] c$ y [ ] z',
+      'x $a\n[ ] b$ y \\(c\n[ ] d\\) z [ ] w',
+      'some text\n$$ x = 1\nmore $$\n[ ] after',
+      '$$\nx = 1\n\n[ ] y\n\n$$\n\n[ ] after',
+      // Not math, on either side of the scan.
+      'The sum $a +\n\n[ ] b$ is odd.',
+      'It costs $5 and\n[ ] tax $10 in all.',
+      '| a | $x |\n| --- | --- |\n| [ ] b$ | c |',
+      // A `$$` that starts a line and never closes: prose, the markers below are checkboxes.
+      'text\n\n$$ x = [ ] 1\n\n[ ] far below\n\nmore [x]',
+    ];
+    const tex = (html) =>
+      [...html.matchAll(/annotation encoding="application\/x-tex">([^<]*)/g)]
+        .map((match) => match[1])
+        .join('\n');
+    const count = (text, part) => text.split(part).length - 1;
+    try {
+      const notebook = await Notebook.init({
+        notebookPath,
+        config: {
+          mathBlockDelimiters: MPE_MATH.block,
+          mathInlineDelimiters: MPE_MATH.inline,
+        },
+      });
+      for (const sample of samples) {
+        const inMath = tex(notebook.renderMarkdown(sample));
+        const prose = ['[ ]', '[x]', '[X]'].reduce(
+          (sum, marker) => sum + count(sample, marker) - count(inMath, marker),
+          0,
+        );
+        const scanned = renderTaskCheckboxes(
+          sample,
+          MPE_MATH,
+          blockLinesOf(notebook.md, sample),
+        );
+        const page = notebook.renderMarkdown(scanned);
+        const made = count(scanned, '<input');
+        assert.strictEqual(
+          made,
+          prose,
+          `${JSON.stringify(sample)}: crossnote leaves ${prose} marker(s) in prose, the scan made ${made}: ${JSON.stringify(scanned)}`,
+        );
+        const rawTag = [
+          ...page.matchAll(
+            /<span class="katex">[\s\S]*?<\/span>\s*<\/span>\s*<\/span>/g,
+          ),
+        ].some((match) => /<input|&lt;input/.test(match[0]));
+        assert.strictEqual(
+          rawTag,
+          false,
+          `${JSON.stringify(sample)}: a checkbox tag inside a formula`,
+        );
+      }
+    } finally {
+      fs.rmSync(notebookPath, { recursive: true, force: true });
+    }
+  });
+
+  test('without the lines of the parser, a $$ that never closes runs on, as before', function () {
+    const markdown = 'text\n\n$$ x = 1\n\n[ ] far below';
+    assert.strictEqual(
+      countOf(renderTaskCheckboxes(markdown, MPE_MATH), '<input'),
+      0,
+    );
+  });
+
+  test('looks for the closer of an inline pair no further than a hundred lines', async function () {
+    // The bound keeps a long paragraph without a closer on its lines from
+    // costing its square; a formula that runs over more than a hundred lines
+    // is left to its own devices.
+    const { Notebook } = require('crossnote');
+    const notebookPath = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'mpe-task-checkbox-'),
+    );
+    try {
+      const notebook = await Notebook.init({
+        notebookPath,
+        config: {
+          mathBlockDelimiters: MPE_MATH.block,
+          mathInlineDelimiters: MPE_MATH.inline,
+        },
+      });
+      const inside = (lines) => {
+        const markdown = [
+          'start $a',
+          ...Array.from({ length: lines }, () => 'x'),
+          '[ ] b$ end',
+        ].join('\n');
+        return countOf(
+          renderTaskCheckboxes(
+            markdown,
+            MPE_MATH,
+            blockLinesOf(notebook.md, markdown),
+          ),
+          '<input',
+        );
+      };
+      assert.strictEqual(inside(50), 0);
+      assert.strictEqual(inside(150), 1);
     } finally {
       fs.rmSync(notebookPath, { recursive: true, force: true });
     }
