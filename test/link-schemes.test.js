@@ -347,10 +347,7 @@ suite('link schemes', function () {
 
       const second = await manager.getNotebook(uri);
       assert.notStrictEqual(second, first);
-      assert.deepStrictEqual(policies(), [
-        ['zotero'],
-        ['zotero', 'obsidian'],
-      ]);
+      assert.deepStrictEqual(policies(), [['zotero'], ['zotero', 'obsidian']]);
     });
 
     test('a change of another setting keeps the notebooks', async () => {
