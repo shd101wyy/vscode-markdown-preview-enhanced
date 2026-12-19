@@ -722,4 +722,120 @@ module.exports = async function runChecks(workbench, { check, note, shot }) {
     deck,
   );
   await shot('presentation');
+
+  // ---- 7. a diff preview ---------------------------------------------------
+  // `enableDiffPreview` is on in the settings of the folder: a preview opened
+  // while a diff editor is active is the inline diff of its two sides. The two
+  // files are compared the way the Explorer does it — "Select for Compare",
+  // then "Compare with Selected": the picker of "File: Compare Active File
+  // With..." finds no file of the folder here (the test server has no file
+  // search).
+  /** A command of the context menu of a file in the Explorer. */
+  const explorerContextMenu = async (name, title) => {
+    const point = await explorerRow(name);
+    if (!point) throw new Error(`the Explorer does not list ${name}`);
+    await workbench.mouse.click(point.x, point.y, { button: 'right' });
+    // The menu is the workbench's own: its rows are found by the titles they
+    // carry. A right click that opens no menu is made again.
+    const textsOf = () =>
+      workbench.evaluate(() => {
+        const view = document.querySelector('.context-view');
+        return view
+          ? Array.from(view.querySelectorAll('*'))
+              .filter((e) => e.children.length === 0)
+              .map((e) => (e.textContent || '').trim())
+              .filter(Boolean)
+          : [];
+      });
+    let texts = [];
+    for (let attempt = 0; attempt < 3 && !texts.length; attempt++) {
+      texts = await until(textsOf, (list) => list.length > 0, 2500, 100).catch(
+        () => [],
+      );
+      if (!texts.length) {
+        await workbench.mouse.click(point.x, point.y, {
+          button: 'right',
+        });
+      }
+    }
+    if (!texts.includes(title)) {
+      throw new Error(
+        `no "${title}" in the context menu of ${name}: ${JSON.stringify(texts)}`,
+      );
+    }
+    const item = await workbench.evaluate((title) => {
+      const label = Array.from(
+        document.querySelectorAll('.context-view *'),
+      ).find(
+        (e) =>
+          e.children.length === 0 && (e.textContent || '').trim() === title,
+      );
+      const b = label.getBoundingClientRect();
+      return {
+        x: b.left + Math.min(40, b.width / 2),
+        y: b.top + b.height / 2,
+      };
+    }, title);
+    // The row is hovered first: the click then lands on the row, and Enter
+    // takes the row that has the focus, as a key would.
+    await workbench.mouse.move(item.x, item.y);
+    await sleep(300);
+    await workbench.mouse.click(item.x, item.y);
+    await sleep(300);
+    if (
+      await workbench.evaluate(() => !!document.querySelector('.context-view'))
+    ) {
+      await workbench.keyboard.press('Enter');
+      await sleep(600);
+    }
+  };
+  await openFile('diff-new.md');
+  await explorerContextMenu('diff-old.md', 'Select for Compare');
+  await explorerContextMenu('diff-new.md', 'Compare with Selected');
+  await until(
+    () => workbench.evaluate(EDITOR_GROUPS),
+    (groups) =>
+      groups.some(
+        (g) =>
+          g.active.includes('diff-old.md') && g.active.includes('diff-new.md'),
+      ),
+    20000,
+  );
+  await command('Markdown Preview Enhanced: Open Preview to the Side');
+  const DIFF_SHOWN = () => {
+    const root = document.querySelector('[data-for="preview"]');
+    return (
+      !!root &&
+      root.querySelectorAll('.mpe-diff-added').length >= 1 &&
+      root.querySelectorAll('.mpe-diff-removed').length >= 1
+    );
+  };
+  frame = await waitPreview(DIFF_SHOWN, undefined, 45000);
+  await sleep(1000);
+  const diff = await frame.evaluate(() => {
+    const root = document.querySelector('[data-for="preview"]');
+    const text = (selector) =>
+      Array.from(root.querySelectorAll(selector)).map((e) => e.innerText);
+    return {
+      added: root.querySelectorAll('.mpe-diff-added').length,
+      removed: root.querySelectorAll('.mpe-diff-removed').length,
+      ins: text('.mpe-diff-ins'),
+      del: text('.mpe-diff-del'),
+      title: null,
+    };
+  });
+  diff.title = (await workbench.evaluate(EDITOR_GROUPS)).find((g) =>
+    g.tabs.some((t) => /^Preview/.test(t)),
+  ).active;
+  note('the diff', diff);
+  check(
+    'the preview of a diff editor is the inline diff of its two sides, titled [Diff]',
+    /^Preview \[Diff\] diff-new\.md$/.test(diff.title) &&
+      diff.added === 1 &&
+      diff.removed === 1 &&
+      diff.ins.join(' ').includes('two') &&
+      diff.del.join(' ').includes('one'),
+    diff,
+  );
+  await shot('diff');
 };

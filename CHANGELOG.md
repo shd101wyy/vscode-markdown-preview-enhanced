@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Features
+
+- **Opt-in inline Markdown diff preview** — adds `markdown-preview-enhanced.enableDiffPreview` (default: `false`). When on, a preview opened while a Markdown diff editor is active is the inline diff of its two sides, with `[Diff]` in the tab title and in the description of the Side Panel; it follows an edit of either side, and "Open Source" reopens the diff editor. A presentation has no inline diff: the note is shown and it is said once. With the setting off a diff preview shows the note and its titles say no `[Diff]`; the diff is shown again when the setting is turned back on. In a workspace that is not trusted, a side of a diff that lies outside the workspace is not opened ([#2530](https://github.com/shd101wyy/vscode-markdown-preview-enhanced/pull/2530) by @tallavi).
+
 ## [0.8.43] - 2026-12-19
 
 ### Features

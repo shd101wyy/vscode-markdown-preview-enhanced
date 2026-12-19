@@ -166,5 +166,6 @@
   "markdown-preview-enhanced.refreshSidePanelPreview.title": "Yan panel önbaxışını yenilə",
   "markdown-preview-enhanced.openSidePanelSourceInEditor.title": "Mənbə faylını redaktorda aç",
   "markdown-preview-enhanced.popOutSidePanelPreviewToEditor.title": "Önbaxışı redaktor vərəqində aç",
+  "markdown-preview-enhanced.enableDiffPreview.description": "Aktiv olduqda, Markdown fərq redaktoru aktiv ikən önbaxışı açmaq tək fayl önbaxışı əvəzinə sətirdaxili fərq görünüşünü göstərir.",
   "workspaceTrust.description": "Hansı proqramların işə düşəcəyini, səhifənin skriptləri haradan yükləyəcəyini, keçidlərdə hansı protokolların qəbul ediləcəyini, qeydin mətn və şəkillərinin harada göndəriləcəyini və ya saxlanılacağını və ya istifadəçinin öz konfiqurasiyasının harada yerləşdiyini müəyyən edən parametrlər etibarsız iş sahəsində nəzərə alınmır: əks halda depo öz `.vscode/settings.json` faylını əlavə etməklə onları təyin edə bilərdi."
 }

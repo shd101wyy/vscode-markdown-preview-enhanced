@@ -2,6 +2,16 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { supportsSecondarySidebar } from './auto-preview-filter';
 import {
+  anchorDocumentOf,
+  DiffPair,
+  diffPreviewIsOn,
+  isSameDiffDocumentUri,
+  isSameDiffPair,
+  openPreviewSourceInEditor,
+  resolveActiveDiffPair,
+  shownDiffPair,
+} from './diff-preview';
+import {
   PreviewProvider,
   dispatchPreviewWebviewMessage,
 } from './preview-provider';
@@ -22,6 +32,33 @@ interface PendingSidePanelOpenRequest {
   document: vscode.TextDocument;
   cursorLine?: number;
   forceRefresh?: boolean;
+  diffSource?: DiffPair;
+}
+
+/**
+ * What the Side Panel shows first for the editor that is active: the diff of
+ * its tab while the diff preview is on, and its own document otherwise —
+ * also where the anchor of the diff cannot be opened (`anchorDocumentOf`).
+ */
+async function firstPreviewOf(
+  editor: vscode.TextEditor,
+): Promise<PendingSidePanelOpenRequest> {
+  const note: PendingSidePanelOpenRequest = {
+    sourceUri: editor.document.uri,
+    document: editor.document,
+    cursorLine: getEditorActiveCursorLine(editor),
+  };
+  if (!diffPreviewIsOn()) {
+    return note;
+  }
+  const diffSource = resolveActiveDiffPair(editor.document.uri);
+  if (!diffSource) {
+    return note;
+  }
+  const document = await anchorDocumentOf(diffSource, editor.document);
+  return document
+    ? { ...note, sourceUri: diffSource.anchorUri, document, diffSource }
+    : note;
 }
 
 export class SidePanelPreviewProvider implements vscode.WebviewViewProvider {
@@ -30,6 +67,7 @@ export class SidePanelPreviewProvider implements vscode.WebviewViewProvider {
   private webviewView: vscode.WebviewView | undefined;
   private currentSourceUri: vscode.Uri | undefined;
   private currentDocument: vscode.TextDocument | undefined;
+  private currentDiffSource: DiffPair | undefined;
   private currentProvider: PreviewProvider | undefined;
   private hasRenderedCurrentSource = false;
   private locked = false;
@@ -67,6 +105,11 @@ export class SidePanelPreviewProvider implements vscode.WebviewViewProvider {
       : SIDE_PANEL_LEGACY_VIEW_ID;
   }
 
+  /** The description says whether the preview shows a diff, which `enableDiffPreview` decides. */
+  public refreshDescription(): void {
+    this.updateDescription();
+  }
+
   public async setLocked(locked: boolean): Promise<void> {
     this.locked = locked;
     this.updateDescription();
@@ -84,12 +127,14 @@ export class SidePanelPreviewProvider implements vscode.WebviewViewProvider {
     cursorLine,
     preserveFocus = true,
     forceRefresh = false,
+    diffSource,
   }: {
     sourceUri: vscode.Uri;
     document: vscode.TextDocument;
     cursorLine?: number;
     preserveFocus?: boolean;
     forceRefresh?: boolean;
+    diffSource?: DiffPair;
   }): Promise<void> {
     const requestId = ++this.openSequence;
 
@@ -99,9 +144,11 @@ export class SidePanelPreviewProvider implements vscode.WebviewViewProvider {
         document,
         cursorLine,
         forceRefresh,
+        diffSource,
       };
       this.currentSourceUri = sourceUri;
       this.currentDocument = document;
+      this.currentDiffSource = diffSource;
       this.hasRenderedCurrentSource = false;
       await this.syncContextKeys();
       await vscode.commands.executeCommand(`${this.getActiveViewId()}.focus`, {
@@ -116,11 +163,16 @@ export class SidePanelPreviewProvider implements vscode.WebviewViewProvider {
       !forceRefresh &&
       this.hasRenderedCurrentSource &&
       this.currentSourceUri?.toString() === sourceUri.toString() &&
+      isSameDiffPair(this.currentDiffSource, diffSource) &&
       // The provider must still be tracking this view's finished render —
       // a preview-mode switch (closeAllPreviews) or a provider switch can
       // unregister it, and taking the fast path then would leave the view
       // frozen on stale HTML.
-      this.currentProvider?.isSurfaceShowing(this.webviewView!, sourceUri)
+      this.currentProvider?.isSurfaceShowing(
+        this.webviewView!,
+        sourceUri,
+        diffSource,
+      )
     ) {
       this.currentDocument = document;
       this.updateDescription();
@@ -149,6 +201,7 @@ export class SidePanelPreviewProvider implements vscode.WebviewViewProvider {
     this.currentProvider = provider;
     this.currentSourceUri = sourceUri;
     this.currentDocument = document;
+    this.currentDiffSource = diffSource;
     this.hasRenderedCurrentSource = false;
     this.updateDescription();
     await this.syncContextKeys();
@@ -158,6 +211,7 @@ export class SidePanelPreviewProvider implements vscode.WebviewViewProvider {
       sourceUri,
       document,
       cursorLine,
+      diffSource,
     });
 
     if (
@@ -176,7 +230,12 @@ export class SidePanelPreviewProvider implements vscode.WebviewViewProvider {
 
     webviewView.webview.onDidReceiveMessage(
       (message) => {
-        dispatchPreviewWebviewMessage(message, () => this.currentSourceUri);
+        dispatchPreviewWebviewMessage(
+          message,
+          () => this.currentSourceUri,
+          // What the panel shows is opened: the diff while the setting is on, the note while it is off.
+          () => shownDiffPair(this.currentDiffSource),
+        );
       },
       null,
       this.context.subscriptions,
@@ -218,6 +277,7 @@ export class SidePanelPreviewProvider implements vscode.WebviewViewProvider {
           document,
           preserveFocus: true,
           forceRefresh: true,
+          diffSource: this.currentDiffSource,
         });
         return;
       } catch {
@@ -226,12 +286,12 @@ export class SidePanelPreviewProvider implements vscode.WebviewViewProvider {
       }
     }
 
+    // The active editor, as a preview of it is opened: the diff of its tab
+    // while the diff preview is on.
     const activeEditor = vscode.window.activeTextEditor;
     if (activeEditor && isMarkdownFile(activeEditor.document)) {
       await this.openPreview({
-        sourceUri: activeEditor.document.uri,
-        document: activeEditor.document,
-        cursorLine: getEditorActiveCursorLine(activeEditor),
+        ...(await firstPreviewOf(activeEditor)),
         preserveFocus: true,
       });
       return;
@@ -255,14 +315,24 @@ export class SidePanelPreviewProvider implements vscode.WebviewViewProvider {
       return;
     }
 
-    if (
-      closedUriStrings &&
-      !closedUriStrings.includes(this.currentSourceUri.toString())
-    ) {
-      return;
+    if (closedUriStrings) {
+      const relevantUris = this.currentDiffSource
+        ? [
+            this.currentSourceUri.toString(),
+            this.currentDiffSource.originalUri.toString(),
+            this.currentDiffSource.modifiedUri.toString(),
+          ]
+        : [this.currentSourceUri.toString()];
+      if (!relevantUris.some((uri) => closedUriStrings.includes(uri))) {
+        return;
+      }
     }
 
-    if (this.isUriOpenInTabs(this.currentSourceUri)) {
+    if (
+      this.currentDiffSource
+        ? this.isDiffPairOpenInTabs(this.currentDiffSource)
+        : this.isUriOpenInTabs(this.currentSourceUri)
+    ) {
       return;
     }
 
@@ -271,7 +341,9 @@ export class SidePanelPreviewProvider implements vscode.WebviewViewProvider {
       activeEditor &&
       isMarkdownFile(activeEditor.document) &&
       !this.isExcludedDocument?.(activeEditor.document) &&
-      activeEditor.document.uri.toString() !== this.currentSourceUri.toString()
+      (this.currentDiffSource ||
+        activeEditor.document.uri.toString() !==
+          this.currentSourceUri.toString())
     ) {
       await this.openPreview({
         sourceUri: activeEditor.document.uri,
@@ -294,6 +366,7 @@ export class SidePanelPreviewProvider implements vscode.WebviewViewProvider {
     this.currentProvider = undefined;
     this.currentSourceUri = undefined;
     this.currentDocument = undefined;
+    this.currentDiffSource = undefined;
     this.hasRenderedCurrentSource = false;
     this.updateDescription();
     this.renderEmptyState();
@@ -316,6 +389,7 @@ export class SidePanelPreviewProvider implements vscode.WebviewViewProvider {
       document,
       preserveFocus: true,
       forceRefresh: true,
+      diffSource: this.currentDiffSource,
     });
   }
 
@@ -323,13 +397,12 @@ export class SidePanelPreviewProvider implements vscode.WebviewViewProvider {
     if (!this.currentSourceUri) {
       return;
     }
-    const document = await vscode.workspace.openTextDocument(
+    // The source is opened as the panel shows it: the diff while the setting is on, the note while it is off.
+    await openPreviewSourceInEditor(
       this.currentSourceUri,
+      vscode.ViewColumn.Active,
+      shownDiffPair(this.currentDiffSource),
     );
-    await vscode.window.showTextDocument(document, {
-      preview: false,
-      viewColumn: vscode.ViewColumn.Active,
-    });
   }
 
   public async popOutToEditorTab(): Promise<void> {
@@ -352,11 +425,30 @@ export class SidePanelPreviewProvider implements vscode.WebviewViewProvider {
       sourceUri: this.currentSourceUri,
       document,
       cursorLine,
+      diffSource: this.currentDiffSource,
       viewOptions: {
         viewColumn: vscode.ViewColumn.Beside,
         preserveFocus: false,
       },
     });
+  }
+
+  private isDiffPairOpenInTabs(diffSource: DiffPair): boolean {
+    const tabGroups = vscode.window.tabGroups?.all ?? [];
+    for (const group of tabGroups) {
+      for (const tab of group.tabs) {
+        const input = tab.input;
+        if (
+          typeof vscode.TabInputTextDiff === 'function' &&
+          input instanceof vscode.TabInputTextDiff &&
+          isSameDiffDocumentUri(input.original, diffSource.originalUri) &&
+          isSameDiffDocumentUri(input.modified, diffSource.modifiedUri)
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   private isUriOpenInTabs(targetUri: vscode.Uri): boolean {
@@ -432,9 +524,15 @@ export class SidePanelPreviewProvider implements vscode.WebviewViewProvider {
     const baseName = path.basename(
       this.currentSourceUri.fsPath || this.currentSourceUri.path,
     );
-    this.webviewView.description = this.locked
-      ? `[Locked] ${baseName}`
-      : baseName;
+    const parts: string[] = [];
+    if (this.locked) {
+      parts.push('[Locked]');
+    }
+    if (this.currentDiffSource && diffPreviewIsOn()) {
+      parts.push('[Diff]');
+    }
+    parts.push(baseName);
+    this.webviewView.description = parts.join(' ');
   }
 
   private renderEmptyState(): void {

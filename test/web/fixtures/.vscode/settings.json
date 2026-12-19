@@ -5,5 +5,6 @@
   "workbench.colorTheme": "Default Light Modern",
   "markdown-preview-enhanced.scrollSync": true,
   "markdown-preview-enhanced.useLocalDomains": false,
-  "markdown-preview-enhanced.revealjsTheme": "dracula.css"
+  "markdown-preview-enhanced.revealjsTheme": "dracula.css",
+  "markdown-preview-enhanced.enableDiffPreview": true
 }
