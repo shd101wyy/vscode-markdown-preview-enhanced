@@ -2080,6 +2080,103 @@ suite('diff preview provider & opt-in entry points', function () {
           bundle.vscode.Uri.parse = parse;
         }
       });
+      test("a preview command does not open the anchor of the active diff while it may not be read: the editor's document is shown", async function () {
+        setWorkspaceTrusted(false);
+        bundle.PreviewProvider.notebooksManager.syncTrust();
+        await settle();
+        setConfiguration(DIFF_ON);
+
+        // The active editor is the original of the diff, a revision; the
+        // modified side is a file outside every folder of the workspace.
+        const originalUri = bundle.vscode.Uri.parse('git:///ws/a.md?ref=HEAD');
+        const outsideUri = bundle.vscode.Uri.file('/outside/a.md');
+        const originalDoc = makeDocument(originalUri, 'old');
+        const opened = [];
+        setOpenTextDocumentResolver(async (uri) => {
+          opened.push(uri.toString());
+          throw new Error(`not opened: ${uri.toString()}`);
+        });
+        setTextDocuments([originalDoc]);
+        setActiveTextEditor(makeEditor(originalDoc));
+        setTabGroups([makeDiffTabGroup(originalUri, outsideUri)]);
+
+        await runCommand('markdown-preview-enhanced.openPreviewToTheSide');
+
+        const panel = recorder.createdPanels.at(-1);
+        assert.ok(
+          !opened.includes(outsideUri.toString()),
+          'the file outside the workspace was not opened',
+        );
+        assert.strictEqual(parseDiffCalls.length, 0);
+        assert.strictEqual(panel.title, 'Preview a.md');
+        assert.ok(panel.webview.html.includes('class="normal">old<'));
+        assert.strictEqual(recorder.errors.length, 0);
+      });
+
+      test("a preview command shows the editor's document where the anchor of the active diff is not there", async function () {
+        setConfiguration(DIFF_ON);
+        // The modified side of the diff was deleted.
+        const originalUri = bundle.vscode.Uri.parse('git:///ws/a.md?ref=HEAD');
+        const modifiedUri = bundle.vscode.Uri.file('/ws/a.md');
+        const originalDoc = makeDocument(originalUri, 'old');
+        setOpenTextDocumentResolver(async () => {
+          throw new Error('file not found');
+        });
+        setTextDocuments([originalDoc]);
+        setActiveTextEditor(makeEditor(originalDoc));
+        setTabGroups([makeDiffTabGroup(originalUri, modifiedUri)]);
+
+        await runCommand('markdown-preview-enhanced.openPreviewToTheSide');
+
+        const panel = recorder.createdPanels.at(-1);
+        assert.strictEqual(parseDiffCalls.length, 0);
+        assert.strictEqual(panel.title, 'Preview a.md');
+        assert.ok(panel.webview.html.includes('class="normal">old<'));
+        assert.strictEqual(recorder.errors.length, 0);
+      });
+
+      test('the preview that follows the active editor does not open the anchor of its diff while it may not be read', async function () {
+        setWorkspaceTrusted(false);
+        bundle.PreviewProvider.notebooksManager.syncTrust();
+        await settle();
+        setConfiguration({
+          ...DIFF_ON,
+          automaticallyShowPreviewInSidePanel: true,
+        });
+        const view = makeWebviewView();
+        await sidePanelRegistration.provider.resolveWebviewView(view);
+
+        // The editor that becomes active is the original of a diff whose
+        // modified side is a file outside every folder of the workspace.
+        const originalUri = bundle.vscode.Uri.parse('git:///ws/a.md?ref=HEAD');
+        const outsideUri = bundle.vscode.Uri.file('/outside/a.md');
+        const originalDoc = makeDocument(originalUri, 'old');
+        const opened = [];
+        setOpenTextDocumentResolver(async (uri) => {
+          opened.push(uri.toString());
+          throw new Error(`not opened: ${uri.toString()}`);
+        });
+        setTextDocuments([originalDoc]);
+        setTabGroups([makeDiffTabGroup(originalUri, outsideUri)]);
+        const editor = makeEditor(originalDoc);
+        setActiveTextEditor(editor);
+        const settled = await Promise.allSettled(
+          recorder.activeEditorHandlers.map((handler) => handler(editor)),
+        );
+        await settle();
+
+        assert.ok(
+          settled.every((result) => result.status === 'fulfilled'),
+          'the follow of the editor rejects nowhere',
+        );
+        assert.ok(
+          !opened.includes(outsideUri.toString()),
+          'the file outside the workspace was not opened',
+        );
+        assert.strictEqual(parseDiffCalls.length, 0);
+        assert.strictEqual(view.description, 'a.md');
+        assert.ok(view.webview.html.includes('class="normal">old<'));
+      });
     },
   );
 });

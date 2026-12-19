@@ -138,6 +138,37 @@ export function mayOpenDiffSide(uri: vscode.Uri): boolean {
 }
 
 /**
+ * The document of the anchor of a diff — the source of a preview of it — or
+ * undefined where there is none to show. A document that is open (`open`, the
+ * document of the editor the preview is opened from, or any other) is taken as
+ * it is; one that is not is opened only where the file may be read
+ * (`mayOpenDiffSide`), and a file that is not there is no error: the caller
+ * shows the editor's own document as a note.
+ */
+export async function anchorDocumentOf(
+  diffSource: DiffPair,
+  open?: vscode.TextDocument,
+): Promise<vscode.TextDocument | undefined> {
+  if (open && isSameDiffDocumentUri(open.uri, diffSource.anchorUri)) {
+    return open;
+  }
+  const alreadyOpen = (vscode.workspace.textDocuments ?? []).find((document) =>
+    isSameDiffDocumentUri(document.uri, diffSource.anchorUri),
+  );
+  if (alreadyOpen) {
+    return alreadyOpen;
+  }
+  if (!mayOpenDiffSide(diffSource.anchorUri)) {
+    return undefined;
+  }
+  try {
+    return await vscode.workspace.openTextDocument(diffSource.anchorUri);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Choose the anchor URI for a diff pair, preferring the workspace- or
  * filesystem-backed side (`modifiedUri` before `originalUri`) and falling back
  * to whichever virtual side carries a non-empty path.

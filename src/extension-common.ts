@@ -21,6 +21,7 @@ import {
 import { buildAndSaveWiki } from './crossnote-wiki';
 import { customEditorProviderOptions } from './custom-editor-options';
 import {
+  anchorDocumentOf,
   DiffPair,
   isSameDiffDocumentUri,
   openPreviewSourceInEditor,
@@ -154,16 +155,19 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
     const editor = vscode.window.activeTextEditor;
     if (getMPEConfig<boolean>('enableDiffPreview')) {
       const diffPair = resolveActiveDiffPair(uri);
-      if (diffPair) {
+      // The anchor of the diff is opened where its file may be read. Where it
+      // may not be — a file outside every folder of the workspace while the
+      // workspace is not trusted — or is not there, the preview is the note,
+      // as below.
+      const anchorDocument =
+        diffPair && (await anchorDocumentOf(diffPair, editor?.document));
+      if (diffPair && anchorDocument) {
         const matchesAnchor =
           !!editor &&
           isSameDiffDocumentUri(editor.document.uri, diffPair.anchorUri);
-        const document = matchesAnchor
-          ? editor.document
-          : await vscode.workspace.openTextDocument(diffPair.anchorUri);
         return {
           uri: diffPair.anchorUri,
-          document,
+          document: anchorDocument,
           cursorLine: matchesAnchor
             ? getEditorActiveCursorLine(editor)
             : undefined,
@@ -1735,14 +1739,19 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
     }
 
     const excluded = isDocumentExcludedFromAutoPreview(editor.document);
-    const diffSource = getMPEConfig<boolean>('enableDiffPreview')
+    // The diff of the editor's tab while the diff preview is on, and only
+    // where the anchor of the diff can be had (`anchorDocumentOf`): where it
+    // may not be read or is not there, the editor's own document is shown,
+    // as a note.
+    const diffPair = getMPEConfig<boolean>('enableDiffPreview')
       ? resolveActiveDiffPair(editor.document.uri)
       : undefined;
+    const diffDocument =
+      diffPair && (await anchorDocumentOf(diffPair, editor.document));
+    const diffSource = diffPair && diffDocument ? diffPair : undefined;
     const sourceUri = diffSource ? diffSource.anchorUri : editor.document.uri;
     const anchorDocument =
-      diffSource && !isSameDiffDocumentUri(editor.document.uri, sourceUri)
-        ? await vscode.workspace.openTextDocument(sourceUri)
-        : editor.document;
+      diffSource && diffDocument ? diffDocument : editor.document;
     const automaticallyShowPreviewInSidePanel =
       getMPEConfig<boolean>('automaticallyShowPreviewInSidePanel') ?? false;
     const automaticallyShowPreviewOfMarkdownBeingEdited =

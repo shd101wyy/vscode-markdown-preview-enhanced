@@ -2,11 +2,11 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { supportsSecondarySidebar } from './auto-preview-filter';
 import {
+  anchorDocumentOf,
   DiffPair,
   diffPreviewIsOn,
   isSameDiffDocumentUri,
   isSameDiffPair,
-  mayOpenDiffSide,
   openPreviewSourceInEditor,
   resolveActiveDiffPair,
   shownDiffPair,
@@ -59,35 +59,6 @@ async function firstPreviewOf(
   return document
     ? { ...note, sourceUri: diffSource.anchorUri, document, diffSource }
     : note;
-}
-
-/**
- * The document of the anchor of a diff, or undefined where there is none to
- * show. A document that is open is taken as it is; one that is not is opened
- * only where the file may be read (`mayOpenDiffSide`), and a file that is
- * not there is no error.
- */
-async function anchorDocumentOf(
-  diffSource: DiffPair,
-  open: vscode.TextDocument,
-): Promise<vscode.TextDocument | undefined> {
-  if (isSameDiffDocumentUri(open.uri, diffSource.anchorUri)) {
-    return open;
-  }
-  const alreadyOpen = (vscode.workspace.textDocuments ?? []).find((document) =>
-    isSameDiffDocumentUri(document.uri, diffSource.anchorUri),
-  );
-  if (alreadyOpen) {
-    return alreadyOpen;
-  }
-  if (!mayOpenDiffSide(diffSource.anchorUri)) {
-    return undefined;
-  }
-  try {
-    return await vscode.workspace.openTextDocument(diffSource.anchorUri);
-  } catch {
-    return undefined;
-  }
 }
 
 export class SidePanelPreviewProvider implements vscode.WebviewViewProvider {
