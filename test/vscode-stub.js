@@ -411,6 +411,15 @@ const VSCODE_STUB_SOURCE = `
     },
     DocumentLink: class { constructor(range, target) { this.range = range; this.target = target; } },
     Hover: class { constructor(contents, range) { this.contents = contents; this.range = range; } },
+    // What a completion is made of; nothing here reads the items but the
+    // tests.
+    CompletionItem: class {
+      constructor(label, kind) {
+        this.label = label;
+        this.kind = kind;
+      }
+    },
+    CompletionItemKind: { File: 20, Reference: 18, Keyword: 13 },
     MarkdownString: class {
       constructor(value = '') { this.value = value; }
       appendMarkdown(text) { this.value += text; return this; }
@@ -495,6 +504,31 @@ const CROSSNOTE_STUB_SOURCE = `
     },
     ImageUploader: {},
     getDefaultNotebookConfig: () => ({}),
+    // The lines a fragment of a link names, as crossnote reads it (L12, 12,
+    // L12-L15); the function itself is crossnote's to test.
+    parseLineFragment: (fragment) => {
+      const found = /^L?([0-9]+)(?:-L?([0-9]+))?$/.exec(fragment);
+      if (!found) {
+        return null;
+      }
+      const line = (digits) => Math.max(0, Number(digits) - 1);
+      const first = line(found[1]);
+      const last = found[2] ? line(found[2]) : first;
+      return { startLine: first, endLine: Math.max(last, first) };
+    },
+    // The headings and the block ids of a note, as crossnote reads them: a
+    // line that starts with a hash and a space, and one that ends in a
+    // caret and a name. The functions themselves are crossnote's to test.
+    extractHeadings: (content) =>
+      content
+        .split('\\n')
+        .filter((line) => line.startsWith('# '))
+        .map((line) => ({ level: 1, text: line.slice(2), slug: line.slice(2).toLowerCase() })),
+    extractBlockIds: (content) =>
+      content
+        .split('\\n')
+        .filter((line) => line.includes(' ^'))
+        .map((line) => ({ id: line.slice(line.indexOf('^') + 1), body: line })),
     // What the wiki export is asked for; the build itself is crossnote's.
     buildWiki: async (options) => {
       globalThis.__vscodeStubRecorder.buildWikis.push(options);

@@ -120,6 +120,33 @@ suite('same-file wikilink navigation', function () {
     assert.deepStrictEqual(receivedFragments, ['Heading', '^my-block']);
   });
 
+  test('looks for the heading in the text of the note as it is, front matter included', async function () {
+    // The line a heading is at counts the front matter, as the preview's
+    // click reads the note. Stripping it first landed above the heading.
+    const text = '---\ntitle: Note\n---\n\n# Intro\n';
+    const given = [];
+    globalThis.__crossnoteStubMatter = (value) => ({
+      content: value.replace(/^---\n[\s\S]*?\n---\n/, ''),
+    });
+    globalThis.__vscodeStubOpenTextDocument = async (uri) => ({
+      uri,
+      getText: () => text,
+    });
+    globalThis.__vscodeStubShowTextDocument = async (_doc, editor) => editor;
+    globalThis.__crossnoteStubFindFragmentTargetLine = (content, fragment) => {
+      given.push([content, fragment]);
+      return 4;
+    };
+
+    try {
+      await bundle.openWikilinkTarget('file:///ws/note.md', '#Intro');
+    } finally {
+      globalThis.__crossnoteStubMatter = undefined;
+    }
+
+    assert.deepStrictEqual(given, [[text, 'Intro']]);
+  });
+
   test('ignores empty wikilink body without note or fragment', async function () {
     let opened = false;
     globalThis.__vscodeStubOpenTextDocument = async () => {

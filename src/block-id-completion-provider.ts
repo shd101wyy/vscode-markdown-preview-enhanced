@@ -10,6 +10,7 @@ import {
 } from './block-id-helpers';
 import NotebooksManager from './notebooks-manager';
 import { isSameUri } from './utils';
+import { resolveWikilinkUri } from './wikilink-document-link-provider';
 
 /**
  * Wikilink fragment + body-text `#tag` completion.  Trigger contexts:
@@ -410,13 +411,24 @@ export class WikilinkCompletionProvider
 
   /**
    * Resolve a wikilink note name (e.g. "README", "subdir/Notes",
-   * "Notes.md") to a file URI in the workspace.  Tries the directory
-   * of the active document first, then a workspace-wide search.
+   * "Notes.md") to the file a click on the link opens. With a notebook of
+   * the document it is resolved as a click resolves it (`resolveWikilinkUri`):
+   * the case transform, the default extension and the resolution of the
+   * configuration apply. Otherwise the directory of the active document is
+   * tried first, then a workspace-wide search.
    */
   private async resolveNoteUri(
     document: vscode.TextDocument,
     noteName: string,
   ): Promise<vscode.Uri | undefined> {
+    if (this.notebooksManager && document.uri.scheme === 'file') {
+      const notebook = await this.notebooksManager
+        .getNotebook(document.uri)
+        .catch(() => undefined);
+      if (notebook) {
+        return resolveWikilinkUri(document.uri, noteName, notebook);
+      }
+    }
     const ext = path.extname(noteName);
     const defaultExt = await this.getDefaultWikilinkExtension(document);
     const fileName = ext ? noteName : `${noteName}${defaultExt}`;
