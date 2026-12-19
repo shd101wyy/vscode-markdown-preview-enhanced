@@ -11,25 +11,29 @@
  * ordinary prose.
  *
  * Math is skipped as crossnote reads it. Given the lines of the notebook's
- * markdown-it (`blockLinesOf`), a formula block such as `$$…$$` is left to
- * the parser, which shows it as written; a block pair that starts a line
- * and has no closer is prose, as the parser did not make a block of it; and
- * an inline pair such as `$…$` that does not close on its line is looked
- * for on the lines after it, up to the end of its block, where crossnote's
- * rule reads too — no further than a hundred lines or 8 KB after its opener.
- * Two `$` that are currency signs (`R$ 10`, `$HOME or $PATH`) are prose, and
- * a marker between them is still a checkbox. Without the lines of the
- * parser, a block pair with no closer on its line runs on to the following
- * lines: one written in the middle of a line is left at a blank line, and
- * one that starts a line to the end of the note. A notebook that renders no
- * math has none to skip (`mathDelimitersOf`).
+ * markdown-it (`blockLinesOf`), a formula block is left to the parser, which
+ * shows it as written; a block pair that starts a line where a block begins
+ * and has no closer is prose, as the parser made no block of it; and a pair
+ * that does not close on its line is looked for on the lines after it, up to
+ * the end of its block, where crossnote's inline rule reads too — no further
+ * than a hundred lines or 8 KB after its opener. Two `$` that are currency
+ * signs (`R$ 10`, `$HOME or $PATH`) are prose, and a marker between them is
+ * still a checkbox. Without the lines of the parser, a block pair with no
+ * closer on its line runs on to the following lines: one written in the
+ * middle of a line is left at a blank line, and one that starts a line to the
+ * end of the note. A notebook that renders no math has none to skip
+ * (`mathDelimitersOf`).
  *
  * Code is not touched either. The lines the notebook's markdown-it shows as
  * it finds them — an indented code block, a raw HTML block, a `:::` fence of
  * code or of a diagram — are left to it (`blockLinesOf`), since markdown is
- * not read inside them; and the text of an inline `<code>` or `<pre>` is
- * left as written, up to its closing tag within the paragraph, which ends
- * where markdown-it begins a block, at a blank line or at a fence.
+ * not read inside them; the text of an inline `<code>` or `<pre>` is left as
+ * written, up to its closing tag within the paragraph, which ends where
+ * markdown-it begins a block, at a blank line or at a fence; and a code span
+ * is read as markdown-it reads it: closed by a run of as many backticks, on
+ * its line or on a later line of its block, and a character of the text where
+ * no line of its block closes it. Without the lines of the parser, nothing
+ * after a run that does not close on its line is made a checkbox, as before.
  */
 
 import {
@@ -60,8 +64,10 @@ interface ScanState {
   mathBounded: boolean;
   /** An inline `<code>` or `<pre>` whose closing tag is on a later line. */
   codeTag: string | null;
-  /** Lines after this one that lie within a formula opened on it. */
-  mathLines: number;
+  /** The backticks of a code span whose closing run is on a later line, or null. */
+  codeTicks: string | null;
+  /** Lines after this one that lie within a formula or a code span opened on it. */
+  carryLines: number;
   inComment: boolean;
 }
 
@@ -107,6 +113,29 @@ function mathPairs(math: MathDelimiters): MathPair[] {
   );
 }
 
+/**
+ * Index of the next run of exactly `len` backticks at or after `from`, as
+ * markdown-it closes a code span — a run of another length is text; -1 when
+ * there is none.
+ */
+function backtickRun(text: string, from: number, len: number): number {
+  for (
+    let i = text.indexOf('`', from);
+    i !== -1;
+    i = text.indexOf('`', i + 1)
+  ) {
+    let end = i;
+    while (text[end + 1] === '`') {
+      end += 1;
+    }
+    if (end - i + 1 === len) {
+      return i;
+    }
+    i = end;
+  }
+  return -1;
+}
+
 /** Whether an opener and a closer make a formula, as crossnote's inline rule reads them. */
 function isMathSpan(
   src: string,
@@ -145,7 +174,9 @@ function restOfBlock(
   let size = 0;
   for (let count = 0; count < LOOKAHEAD_LINES; count += 1) {
     const nl = markdown.indexOf('\n', at);
-    const line = markdown.slice(at, nl === -1 ? markdown.length : nl);
+    const line = markdown
+      .slice(at, nl === -1 ? markdown.length : nl)
+      .replace(/\r$/, '');
     if (
       size >= LOOKAHEAD_CHARACTERS ||
       !line.trim() ||
@@ -280,7 +311,8 @@ export function renderTaskCheckboxes(
     mathBounded: false,
     codeTag: null,
     inComment: false,
-    mathLines: 0,
+    carryLines: 0,
+    codeTicks: null,
   };
 
   while (i <= markdown.length) {
@@ -324,15 +356,16 @@ export function renderTaskCheckboxes(
         if (state.mathBounded) {
           state.mathClose = null;
         }
-        state.mathLines = 0;
+        state.carryLines = 0;
+        state.codeTicks = null;
         state.codeTag = null;
       }
       if (opened) {
         fence = opened;
       }
-      if (opened || asWritten || state.mathLines > 0) {
+      if (opened || asWritten || state.carryLines > 0) {
         out += line + newline;
-        state.mathLines -= 1;
+        state.carryLines -= 1;
       } else {
         out +=
           transformLine(line, lineNo, state, pairs, contextOf?.(lineNo, nl)) +
@@ -451,9 +484,24 @@ function transformLine(
   // A pair whose closer is nowhere ahead on the line: no later opener of
   // the pair finds one either, so the line is searched for it only once.
   const exhausted = new Set<MathPair>();
+  // A backtick run no line of the block closes: no later run of that length
+  // on the line is closed either, so the block is searched once.
+  const noRunAfter = new Set<number>();
   let out = '';
   let i = 0;
   while (i < line.length) {
+    if (state.codeTicks !== null) {
+      const closer = backtickRun(line, i, state.codeTicks.length);
+      if (closer === -1) {
+        out += line.slice(i);
+        break;
+      }
+      const end = closer + state.codeTicks.length;
+      out += line.slice(i, end);
+      i = end;
+      state.codeTicks = null;
+      continue;
+    }
     if (state.inComment) {
       if (line.startsWith('-->', i)) {
         state.inComment = false;
@@ -493,15 +541,32 @@ function transformLine(
       while (line[i + len] === '`') {
         len += 1;
       }
-      const ticks = '`'.repeat(len);
-      const closer = line.indexOf(ticks, i + len);
-      if (closer === -1) {
+      const closer = backtickRun(line, i + len, len);
+      if (closer !== -1) {
+        const end = closer + len;
+        out += line.slice(i, end);
+        i = end;
+        continue;
+      }
+      // A code span may close on a later line of its block, as a formula
+      // does; where no line of the block closes it, the run is a character
+      // of the text.
+      const rest =
+        context && !noRunAfter.has(len) ? (context.after() ?? '') : '';
+      const far = backtickRun(rest, 0, len);
+      if (far !== -1) {
+        state.codeTicks = '`'.repeat(len);
+        state.carryLines = rest.slice(0, far).split('\n').length - 1;
         out += line.slice(i);
         break;
       }
-      const end = closer + len;
-      out += line.slice(i, end);
-      i = end;
+      if (!context) {
+        out += line.slice(i);
+        break;
+      }
+      noRunAfter.add(len);
+      out += '`'.repeat(len);
+      i += len;
       continue;
     }
     if (line.startsWith('<!--', i)) {
@@ -528,18 +593,16 @@ function transformLine(
         continue;
       }
       if (closer === -1) {
-        // A block pair that starts a line is the parser's to show as
-        // written. The line is scanned, so the block has no closer.
-        if (pair.block && !context?.begins) {
-          state.mathClose = pair.close;
-          state.mathBounded = !STARTS_LINE.test(line.slice(0, i));
-          out += line.slice(i);
-          break;
-        } else if (!pair.block && context) {
-          // An inline pair may close on a later line of its block, as
-          // crossnote's rule reads one. The two characters before the
-          // opener go with it: the rule reads them too.
-          const rest = context.after();
+        if (context) {
+          // A block pair that starts a line where a block begins is the
+          // parser's to show as written. The line is scanned, so the block
+          // rule found no closer anywhere. Elsewhere the pair is read by the
+          // inline rule, which closes it on a later line of its block or
+          // not at all. The two characters before the opener go with it:
+          // the rule reads them too.
+          const parsers =
+            pair.block && context.begins && STARTS_LINE.test(line.slice(0, i));
+          const rest = parsers ? undefined : context.after();
           if (rest !== undefined) {
             const start = Math.max(0, i - 2);
             const span = line.slice(start) + '\n' + rest;
@@ -551,11 +614,18 @@ function transformLine(
             if (far !== -1 && isMathSpan(span, i - start, far, pair)) {
               state.mathClose = pair.close;
               state.mathBounded = true;
-              state.mathLines = span.slice(0, far).split('\n').length - 2;
+              state.carryLines = span.slice(0, far).split('\n').length - 2;
               out += line.slice(i);
               break;
             }
           }
+        } else if (pair.block) {
+          // Without the lines of the parser, a block pair runs on to the
+          // following lines, as before.
+          state.mathClose = pair.close;
+          state.mathBounded = !STARTS_LINE.test(line.slice(0, i));
+          out += line.slice(i);
+          break;
         }
       }
     }
