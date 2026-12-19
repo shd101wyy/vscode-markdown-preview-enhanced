@@ -33,6 +33,10 @@ let blockLinesOf;
 let toggleTaskCheckboxLine;
 let tmpFile;
 
+function countOf(text, part) {
+  return text.split(part).length - 1;
+}
+
 function inputAt(html, offset) {
   const marker = `data-checkbox-offset="${offset}"`;
   assert.ok(html.includes(marker), `missing checkbox at offset ${offset}`);
@@ -572,6 +576,431 @@ suite('task checkboxes', function () {
           `${JSON.stringify(sample)}: crossnote ${inMath ? 'renders' : 'leaves'} the marker ${inMath ? 'inside math' : 'in prose'}`,
         );
       }
+    } finally {
+      fs.rmSync(notebookPath, { recursive: true, force: true });
+    }
+  });
+
+  test('agrees with crossnote on where a marker lies: a formula or a code span over a line break, a pair left open', async function () {
+    // With the lines of the parser the scan reads a pair or a backtick run
+    // left open on a line the way crossnote does: closed on a later line of
+    // the block, or not closed at all — and a `$$` that starts a line where
+    // a block begins is the parser's, which makes a block of it or none.
+    // For every sample: the checkboxes the scan makes are the markers that
+    // crossnote leaves neither inside a formula nor inside code, and the
+    // page shows no tag in a formula or in code. The samples were chosen to
+    // break the agreement; each shape that broke it is among them.
+    const { Notebook } = require('crossnote');
+    const notebookPath = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'mpe-task-checkbox-'),
+    );
+    const samples = [
+      'The sum $a +\n[ ] b$ is odd.',
+      'The sum \\(a +\n[ ] b\\) is odd.',
+      '> the sum $a +\n> [ ] b$ end',
+      '- the sum $a +\n  [ ] b$ end',
+      '> - a $x\n>   [ ] y$ z [ ]',
+      'x $a\n[ ] b\n[ ] c$ y [ ] z',
+      'x $a\n[ ] b$ y \\(c\n[ ] d\\) z [ ] w',
+      'x $a $b\n[ ] c$ y [ ]',
+      '[ ] x $a\n[ ] b$ c',
+      'x $a\n[ ] b$ and [ ] c',
+      'x $a\n[ ] b$$c\n[ ] d$ e [ ]',
+      'some text\n$$ x = 1\nmore $$\n[ ] after',
+      'a $$ b\nc $ $$ [ ] d',
+      'talk $$ x\ny $$ then [ ] buy',
+      'talk $$ x [ ] y\nz $$ then [ ] buy',
+      'talk $$x [ ] y\nz $$ then [ ] buy',
+      'some text\n$$ x = [ ] 1\nmore $$\n[ ] after',
+      'some text\n$$x = [ ] 1\nmore $$\n[ ] after',
+      // A pair left open at the end of a block is not closed by a later block.
+      'x $a\n### [ ] b$ c',
+      'x $a\n- [ ] b$ c',
+      'x $a\n[ ] b$\n- item',
+      'x $a\n[ ] b$\n- [ ] item',
+      'x $a\n[ ] b\n### [ ] c$ d',
+      '$$\nx = 1\n\n[ ] y\n\n$$\n\n[ ] after',
+      '| a | $x |\n| --- | --- |\n| [ ] b$ | c |',
+      'x $a +\r\n[ ] b$ y [ ]',
+      'costs $a and\n[ ] tax $10 total',
+      // Not math, on either side of the scan.
+      'The sum $a +\n\n[ ] b$ is odd.',
+      'It costs $5 and\n[ ] tax $10 in all.',
+      'x $a\n\\$ b [ ] c',
+      'x \\(a\n[ ] b$ c',
+      'x $a +\n[ ] b',
+      'café$x\n[ ] y$ z [ ]',
+      'x $a\n[ ] b\n### [ ] heading',
+      '$x\r\n[ ] y$\r\n5 z',
+      // Left to the parser: no closer anywhere in the note.
+      'text\n\n$$ x = [ ] 1\n\n[ ] far below\n\nmore [x]',
+      'some text\n$$ x = 1\nmore\n\n[ ] after',
+      'x $a\n[ ] b\n```\n[ ] code\n```\n\n[ ] after',
+      'x $a\n[ ] b\n<pre>\n[ ] html\n</pre>\n\n[ ] after',
+      // Code spans.
+      'x $a\n`b$` [ ] c',
+      'x `$a`\n[ ] b$ c',
+      'a `code\n[ ] span` b [ ]',
+      'x `a\n[ ] b\n[ ] c` d [ ]',
+      'x ``a ` b\n[ ] c`` d [ ]',
+      'x `a\n[ ] b`` c [ ]',
+      'it`s `stray [ ] here',
+      'a ` b [ ] c\n\n[ ] next paragraph',
+      'x `a`\n$y\n[ ] z$ w [ ]',
+      'x $a`\n[ ] b$ y [ ]',
+      // A space is no label of a link reference definition: prose.
+      '[ ]: x [ ] a',
+      // Read as the parser reads: a quote, a fence, a comment, a line break.
+      '> the sum $a +\n> [ ] b$ end [ ]',
+      '> a $x\n> b\n> [ ] c$ d [ ]',
+      '\t```\n[ ] prose?\n```\n\nafter [ ]',
+      ' \t```\n[ ] prose?\n```\n\nafter [ ]',
+      '~~~\n[ ] x\n~~~\n\nafter [ ]',
+      '$$\n```\nx\n$$\n\nreal [ ] here',
+      'text <!-- start\n\nreal [ ] here',
+      'text <!--> mid [x]\n\nlater [ ]',
+      'text <!---> mid [x]\n\nlater [ ]',
+      'text <!-- a --!> more [x]',
+      'a <!-- x\ny --> b [ ]',
+      // A run nothing closes, then one that closes on the line.
+      'x `a ``b [ ] c`` d [ ]',
+      '<CODE>x [ ] y</CODE> [ ]',
+      'see <Pre>a [ ] b</pRe> c [ ]',
+      'x\r```\r[ ] in code',
+      'a\r[ ] b',
+      'a [ ] b\r\nc [x] d\r\n\ne [X] f\n\ng [ ] h',
+    ];
+    // What crossnote's page of the note as written shows as a formula or as code.
+    const shown = (html) => {
+      const tex = [
+        ...html.matchAll(/annotation encoding="application\/x-tex">([^<]*)/g),
+      ]
+        .map((match) => match[1])
+        .join('\n');
+      let pre = '';
+      const rest = html.replace(/<pre[^>]*>[\s\S]*?<\/pre>/gi, (match) => {
+        pre += match;
+        return '';
+      });
+      const code = [...rest.matchAll(/<code>[\s\S]*?<\/code>/gi)]
+        .map((match) => match[0])
+        .join('\n');
+      return tex + pre + code;
+    };
+    const count = (text, part) => text.split(part).length - 1;
+    try {
+      const notebook = await Notebook.init({
+        notebookPath,
+        config: {
+          mathBlockDelimiters: MPE_MATH.block,
+          mathInlineDelimiters: MPE_MATH.inline,
+        },
+      });
+      for (const sample of samples) {
+        const inside = shown(notebook.renderMarkdown(sample));
+        const prose = ['[ ]', '[x]', '[X]'].reduce(
+          (sum, marker) => sum + count(sample, marker) - count(inside, marker),
+          0,
+        );
+        const scanned = renderTaskCheckboxes(
+          sample,
+          MPE_MATH,
+          blockLinesOf(notebook.md, sample),
+        );
+        const page = notebook.renderMarkdown(scanned);
+        const made = count(scanned, '<input');
+        assert.strictEqual(
+          made,
+          prose,
+          `${JSON.stringify(sample)}: crossnote leaves ${prose} marker(s) in prose, the scan made ${made}: ${JSON.stringify(scanned)}`,
+        );
+        const rawTagInMath = [
+          ...page.matchAll(
+            /<span class="katex">[\s\S]*?<\/span>\s*<\/span>\s*<\/span>/g,
+          ),
+        ].some((match) => /<input|&lt;input/.test(match[0]));
+        assert.strictEqual(
+          rawTagInMath,
+          false,
+          `${JSON.stringify(sample)}: a checkbox tag inside a formula`,
+        );
+        assert.strictEqual(
+          checkboxesInCode(page),
+          0,
+          `${JSON.stringify(sample)}: a checkbox tag inside code`,
+        );
+      }
+    } finally {
+      fs.rmSync(notebookPath, { recursive: true, force: true });
+    }
+  });
+
+  test('without the lines of the parser, a $$ that never closes runs on, as before', function () {
+    const markdown = 'text\n\n$$ x = 1\n\n[ ] far below';
+    assert.strictEqual(
+      countOf(renderTaskCheckboxes(markdown, MPE_MATH), '<input'),
+      0,
+    );
+  });
+
+  test('leaves a fence or a comment inside a raw HTML block to the parser, and checks what follows', async function () {
+    // The scan's own reading of fences and of comments used to run on from a
+    // line the parser shows as written: a ``` or an unfinished <!-- there
+    // kept every marker after it from being a checkbox.
+    const { Notebook } = require('crossnote');
+    const notebookPath = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'mpe-task-checkbox-'),
+    );
+    try {
+      const notebook = await Notebook.init({
+        notebookPath,
+        config: {
+          mathBlockDelimiters: MPE_MATH.block,
+          mathInlineDelimiters: MPE_MATH.inline,
+        },
+      });
+      const linesOf = (markdown) =>
+        [
+          ...renderTaskCheckboxes(
+            markdown,
+            MPE_MATH,
+            blockLinesOf(notebook.md, markdown),
+          ).matchAll(/data-source-line="(\d+)"/g),
+        ].map((match) => Number(match[1]));
+      assert.deepStrictEqual(
+        linesOf('<div>\n```\n[ ] x\n</div>\n\nafter [ ]'),
+        [6],
+      );
+      assert.deepStrictEqual(
+        linesOf('<pre>\n```\n[ ] x\n</pre>\n\nafter [ ]'),
+        [6],
+      );
+      assert.deepStrictEqual(
+        linesOf('<!--\n\nreal [ ] here\n-->\n\nafter [ ]'),
+        [6],
+      );
+    } finally {
+      fs.rmSync(notebookPath, { recursive: true, force: true });
+    }
+  });
+
+  test('a comment goes as far as the line of its paragraph that closes it, and no further', async function () {
+    // markdown-it shows `<!--` as text where no line of its block closes it.
+    const { Notebook } = require('crossnote');
+    const notebookPath = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'mpe-task-checkbox-'),
+    );
+    try {
+      const notebook = await Notebook.init({
+        notebookPath,
+        config: {
+          mathBlockDelimiters: MPE_MATH.block,
+          mathInlineDelimiters: MPE_MATH.inline,
+        },
+      });
+      const at = (markdown) =>
+        [
+          ...renderTaskCheckboxes(
+            markdown,
+            MPE_MATH,
+            blockLinesOf(notebook.md, markdown),
+          ).matchAll(/data-source-line="(\d+)"/g),
+        ].map((match) => Number(match[1]));
+      assert.deepStrictEqual(at('a <!-- x\n[ ] y --> b'), []);
+      assert.deepStrictEqual(at('a <!-- x\n[ ] y\n\nz [ ] w'), [2, 4]);
+    } finally {
+      fs.rmSync(notebookPath, { recursive: true, force: true });
+    }
+  });
+
+  test('reads a quote without its markers, as the parser does', function () {
+    // The scan used to read the lines of a quote with their `>` markers,
+    // which are TeX characters: `$5 to go … c$` — prose to crossnote — was
+    // taken for a formula, and the marker between the two had no checkbox.
+    const scanned = renderTaskCheckboxes('> $5 to go\n> [ ] c$', MPE_MATH, {
+      verbatim: new Set(),
+      beginnings: new Set([1]),
+    });
+    assert.deepStrictEqual(
+      [
+        ...scanned.matchAll(
+          /data-source-line="(\d+)" data-checkbox-offset="(\d+)"/g,
+        ),
+      ].map((match) => `${match[1]}:${match[2]}`),
+      ['2:2'],
+    );
+  });
+
+  test('a [ ] followed by a colon is prose; [x]: and [X]: may be a link reference definition', function () {
+    const at = (markdown) =>
+      [
+        ...renderTaskCheckboxes(markdown, MPE_MATH).matchAll(
+          /data-source-line="(\d+)" data-checkbox-offset="(\d+)"/g,
+        ),
+      ].map((match) => `${match[1]}:${match[2]}`);
+    assert.deepStrictEqual(at('[ ]: note'), ['1:0']);
+    assert.deepStrictEqual(at('[x]: https://example.com'), []);
+    assert.deepStrictEqual(at('[X]:address'), []);
+  });
+
+  test('<code/> and <pre/> open their element, as a browser reads them', function () {
+    assert.strictEqual(
+      countOf(renderTaskCheckboxes('<code/>a [x] b', MPE_MATH), '<input'),
+      0,
+    );
+    assert.strictEqual(
+      countOf(renderTaskCheckboxes('<pre/>a [x] b', MPE_MATH), '<input'),
+      0,
+    );
+    assert.strictEqual(
+      countOf(renderTaskCheckboxes('<br/>a [x] b', MPE_MATH), '<input'),
+      1,
+    );
+  });
+
+  test('a lone \r is a line break, so a click finds the line of its marker', async function () {
+    const { Notebook } = require('crossnote');
+    const notebookPath = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'mpe-task-checkbox-'),
+    );
+    try {
+      const notebook = await Notebook.init({
+        notebookPath,
+        config: {
+          mathBlockDelimiters: MPE_MATH.block,
+          mathInlineDelimiters: MPE_MATH.inline,
+        },
+      });
+      const at = (markdown) =>
+        [
+          ...renderTaskCheckboxes(
+            markdown,
+            MPE_MATH,
+            blockLinesOf(notebook.md, markdown),
+          ).matchAll(/data-source-line="(\d+)" data-checkbox-offset="(\d+)"/g),
+        ].map((match) => `${match[1]}:${match[2]}`);
+      // The second and the sixth line; nothing inside the fence in between.
+      assert.deepStrictEqual(at('a\r[ ] b\r```\r[ ] code\r```\r[ ] d'), [
+        '2:0',
+        '6:0',
+      ]);
+      assert.deepStrictEqual(at('a [ ] b\r\nc [x] d\r\n\ne [X] f\n\ng [ ] h'), [
+        '1:2',
+        '2:2',
+        '4:2',
+        '6:2',
+      ]);
+    } finally {
+      fs.rmSync(notebookPath, { recursive: true, force: true });
+    }
+  });
+
+  test('a long line of backtick runs nothing closes costs its size, not its square', async function () {
+    // 1,413 runs of growing length, none closed by a run of its length.
+    // Each used to walk the rest of the line: 1.5 s. The walk that finds
+    // nothing keeps the runs it met, and the next run reads them.
+    const { Notebook } = require('crossnote');
+    const notebookPath = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'mpe-task-checkbox-'),
+    );
+    try {
+      const notebook = await Notebook.init({
+        notebookPath,
+        config: {
+          mathBlockDelimiters: MPE_MATH.block,
+          mathInlineDelimiters: MPE_MATH.inline,
+        },
+      });
+      let line = '';
+      for (let len = 1; len <= 1413; len += 1) {
+        line += '`'.repeat(len) + 'a';
+      }
+      const markdown = line + '\n[ ] after';
+      const started = Date.now();
+      const scanned = renderTaskCheckboxes(
+        markdown,
+        MPE_MATH,
+        blockLinesOf(notebook.md, markdown),
+      );
+      const took = Date.now() - started;
+      assert.strictEqual(countOf(scanned, '<input'), 1);
+      assert.ok(took < 1000, `${took} ms`);
+    } finally {
+      fs.rmSync(notebookPath, { recursive: true, force: true });
+    }
+  });
+
+  test('looks for the closer of an inline pair no further than 8 KB', async function () {
+    // The other bound: lines of any length. A formula that runs over more
+    // than 8 KB before its closer is left to its own devices.
+    const { Notebook } = require('crossnote');
+    const notebookPath = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'mpe-task-checkbox-'),
+    );
+    try {
+      const notebook = await Notebook.init({
+        notebookPath,
+        config: {
+          mathBlockDelimiters: MPE_MATH.block,
+          mathInlineDelimiters: MPE_MATH.inline,
+        },
+      });
+      const inside = (filler) => {
+        const markdown = [
+          'start $a',
+          '[ ] b',
+          ...Array.from({ length: 3 }, () => filler),
+          '[ ] c$ end',
+        ].join('\n');
+        return countOf(
+          renderTaskCheckboxes(
+            markdown,
+            MPE_MATH,
+            blockLinesOf(notebook.md, markdown),
+          ),
+          '<input',
+        );
+      };
+      assert.strictEqual(inside('x'.repeat(2000)), 0);
+      assert.strictEqual(inside('x'.repeat(3000)), 2);
+    } finally {
+      fs.rmSync(notebookPath, { recursive: true, force: true });
+    }
+  });
+
+  test('looks for the closer of an inline pair no further than a hundred lines', async function () {
+    // The bound keeps a long paragraph without a closer on its lines from
+    // costing its square; a formula that runs over more than a hundred lines
+    // is left to its own devices.
+    const { Notebook } = require('crossnote');
+    const notebookPath = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'mpe-task-checkbox-'),
+    );
+    try {
+      const notebook = await Notebook.init({
+        notebookPath,
+        config: {
+          mathBlockDelimiters: MPE_MATH.block,
+          mathInlineDelimiters: MPE_MATH.inline,
+        },
+      });
+      const inside = (lines) => {
+        const markdown = [
+          'start $a',
+          ...Array.from({ length: lines }, () => 'x'),
+          '[ ] b$ end',
+        ].join('\n');
+        return countOf(
+          renderTaskCheckboxes(
+            markdown,
+            MPE_MATH,
+            blockLinesOf(notebook.md, markdown),
+          ),
+          '<input',
+        );
+      };
+      assert.strictEqual(inside(50), 0);
+      assert.strictEqual(inside(150), 1);
     } finally {
       fs.rmSync(notebookPath, { recursive: true, force: true });
     }

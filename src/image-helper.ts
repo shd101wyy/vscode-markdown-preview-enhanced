@@ -75,15 +75,16 @@ async function writeImage(sourceUri: string, image: ImageFile): Promise<void> {
     return;
   }
 
-  // The folder of the images: an absolute one in the folder of the
-  // workspace, a relative one next to the note.
+  // The folder of the images: `/assets` is in the folder of the workspace,
+  // an absolute path of the platform (`D:\assets` on Windows) is where it
+  // says, and a relative one is next to the note.
+  const noteDirectory = uri.with({ path: path.posix.dirname(uri.path) });
   const assetDirectory =
     imageFolderPath[0] === '/'
       ? vscode.Uri.joinPath(folder, imageFolderPath.slice(1))
-      : vscode.Uri.joinPath(
-          uri.with({ path: path.posix.dirname(uri.path) }),
-          imageFolderPath,
-        );
+      : path.isAbsolute(imageFolderPath)
+        ? vscode.Uri.file(imageFolderPath)
+        : vscode.Uri.joinPath(noteDirectory, imageFolderPath);
 
   const editors = vscode.window.visibleTextEditors.filter(
     (editor) =>

@@ -1492,6 +1492,14 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration('markdown-preview-enhanced')) {
+        // The link schemes are given to crossnote when a notebook is opened.
+        if (
+          event.affectsConfiguration(
+            'markdown-preview-enhanced.additionalLinkSchemes',
+          )
+        ) {
+          notebooksManager.openNotebooksAgain();
+        }
         notebooksManager.updateAllNotebooksConfig();
         if (
           event.affectsConfiguration(
