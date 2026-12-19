@@ -20,23 +20,76 @@ const properties = JSON.parse(
   fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'),
 ).contributes.configuration.properties;
 
+/**
+ * The settings of the extension alone: no option of crossnote is named like
+ * them. Every other setting that names no option fails the test — an option
+ * crossnote renamed would leave its setting behind without a word, and the
+ * default of that setting would drift as before.
+ */
+const hostOnly = [
+  'aiTranslationAutoUpdate',
+  'aiTranslationModel',
+  'aiTranslationProvider',
+  'additionalLinkSchemes',
+  'automaticallyShowPreviewInSidePanel',
+  'automaticallyShowPreviewOfMarkdownBeingEdited',
+  'clickPreviewToRevealSource',
+  'configPath',
+  'crossnoteServePort',
+  'disableAutoPreviewForFilePatterns',
+  'disableAutoPreviewForUriSchemes',
+  'enableDiffPreview',
+  'enableImageLightbox',
+  'enablePreviewScripts',
+  'hideDefaultVSCodeMarkdownPreviewButtons',
+  'highlightEditorSelectionInPreview',
+  'imageUploader',
+  'liveUpdate',
+  'liveUpdateDebounceMs',
+  'mathjaxV3ScriptSrc',
+  'previewColorScheme',
+  'previewMode',
+  'qiniuAccessKey',
+  'qiniuBucket',
+  'qiniuDomain',
+  'qiniuSecretKey',
+  'scrollSync',
+  'showPreviewTabTitlePrefix',
+];
+
 suite(
   "settings that are an option of crossnote keep crossnote's default",
   function () {
     this.timeout(120000);
     let defaults;
     let compared;
+    let skipped;
 
     suiteSetup(function () {
       const crossnote = require('crossnote');
       defaults = crossnote.getDefaultNotebookConfig();
-      compared = Object.keys(properties).filter(
-        (key) => key.startsWith(prefix) && key.slice(prefix.length) in defaults,
-      );
+      const names = Object.keys(properties)
+        .filter((key) => key.startsWith(prefix))
+        .map((key) => key.slice(prefix.length));
+      compared = names.filter((name) => name in defaults);
+      skipped = names.filter((name) => !(name in defaults));
     });
 
     test('the settings compared are those of the configuration of crossnote', function () {
       assert.ok(compared.length > 50, `${compared.length} settings compared`);
+    });
+
+    test('a setting that names no option of crossnote is one of the extension alone', function () {
+      assert.deepStrictEqual(
+        skipped.filter((name) => !hostOnly.includes(name)),
+        [],
+        'no option of crossnote is named like this setting any more: renamed there?',
+      );
+      assert.deepStrictEqual(
+        hostOnly.filter((name) => !skipped.includes(name)),
+        [],
+        'on the list of the extension alone, yet an option of crossnote: compare it, and take it off the list',
+      );
     });
 
     for (const key of Object.keys(properties)) {
