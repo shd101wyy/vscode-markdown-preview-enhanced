@@ -1720,6 +1720,33 @@ suite('diff preview provider & opt-in entry points', function () {
         assert.strictEqual(runs.filter(Boolean).length, 1);
       });
 
+      test('a save runs what the note does on a save once across two diffs of the note', async function () {
+        setConfiguration({ ...DIFF_ON, previewMode: 'Multiple Previews' });
+        const modifiedUri = bundle.vscode.Uri.file('/ws/a.md');
+        const headUri = bundle.vscode.Uri.parse('git:///ws/a.md?ref=HEAD');
+        const otherUri = bundle.vscode.Uri.file('/ws/b.md');
+        const headDoc = makeDocument(headUri, 'head');
+        const otherDoc = makeDocument(otherUri, 'other');
+        const modifiedDoc = makeDocument(modifiedUri, 'new');
+        installDocuments([headDoc, otherDoc, modifiedDoc]);
+        setActiveTextEditor(makeEditor(modifiedDoc));
+        // The note against its HEAD, and against another file.
+        setTabGroups([makeDiffTabGroup(headUri, modifiedUri)]);
+        await runCommand('markdown-preview-enhanced.openPreviewToTheSide');
+        setTabGroups([makeDiffTabGroup(otherUri, modifiedUri)]);
+        await runCommand('markdown-preview-enhanced.openPreviewToTheSide');
+        assert.strictEqual(parseDiffCalls.length, 2);
+
+        const before = parseDiffCalls.length;
+        await fireSave(modifiedDoc);
+        const calls = parseDiffCalls.slice(before);
+        assert.strictEqual(calls.length, 2);
+        assert.strictEqual(
+          calls.filter((call) => call.options.triggeredBySave).length,
+          1,
+        );
+      });
+
       test('saving the original side of a diff does not run what the note does on a save', async function () {
         setConfiguration(DIFF_ON);
         // The file is the original side, the revision the modified one: the
@@ -1762,6 +1789,11 @@ suite('diff preview provider & opt-in entry points', function () {
         assert.strictEqual(view.description, 'a.md');
         assert.ok(panel.webview.html.includes('class="normal"'));
         assert.ok(view.webview.html.includes('class="normal"'));
+        // A save while the setting is off keeps the note shown.
+        const diffCallsWhileOff = parseDiffCalls.length;
+        await fireSave(modifiedDoc);
+        assert.strictEqual(parseDiffCalls.length, diffCallsWhileOff);
+        assert.ok(panel.webview.html.includes('class="normal"'));
 
         setConfiguration(DIFF_ON);
         fireConfigurationChange();
