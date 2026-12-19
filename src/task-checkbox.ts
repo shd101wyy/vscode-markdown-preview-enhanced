@@ -738,10 +738,13 @@ function transformLine(
     ) {
       const next = line[i + 3];
       const prev = line[i - 1];
+      // A marker followed by a colon may be a link reference definition
+      // (`[x]: address`); a space is no label, so `[ ]: text` is prose.
+      const definition = next === ':' && line[i + 1] !== ' ';
       if (
         next === '(' ||
         next === ']' ||
-        next === ':' ||
+        definition ||
         prev === '!' ||
         prev === '[' ||
         prev === ']' ||

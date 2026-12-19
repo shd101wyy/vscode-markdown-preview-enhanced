@@ -648,6 +648,8 @@ suite('task checkboxes', function () {
       'a ` b [ ] c\n\n[ ] next paragraph',
       'x `a`\n$y\n[ ] z$ w [ ]',
       'x $a`\n[ ] b$ y [ ]',
+      // A space is no label of a link reference definition: prose.
+      '[ ]: x [ ] a',
       // Read as the parser reads: a quote, a fence, a comment, a line break.
       '> the sum $a +\n> [ ] b$ end [ ]',
       '> a $x\n> b\n> [ ] c$ d [ ]',
@@ -827,6 +829,18 @@ suite('task checkboxes', function () {
       ].map((match) => `${match[1]}:${match[2]}`),
       ['2:2'],
     );
+  });
+
+  test('a [ ] followed by a colon is prose; [x]: and [X]: may be a link reference definition', function () {
+    const at = (markdown) =>
+      [
+        ...renderTaskCheckboxes(markdown, MPE_MATH).matchAll(
+          /data-source-line="(\d+)" data-checkbox-offset="(\d+)"/g,
+        ),
+      ].map((match) => `${match[1]}:${match[2]}`);
+    assert.deepStrictEqual(at('[ ]: note'), ['1:0']);
+    assert.deepStrictEqual(at('[x]: https://example.com'), []);
+    assert.deepStrictEqual(at('[X]:address'), []);
   });
 
   test('<code/> and <pre/> open their element, as a browser reads them', function () {
