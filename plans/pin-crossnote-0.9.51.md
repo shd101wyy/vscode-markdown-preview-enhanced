@@ -20,7 +20,7 @@ crossnote [0.9.51](https://github.com/shd101wyy/crossnote/releases/tag/0.9.51) m
    - alt+click on `[[note#Heading]]` no longer strips the front matter before the heading is looked for: it landed above the heading by as many lines as the front matter has.
    - The completion of `[[note#` and `[[note^` resolves the note as a click does — through the notebook's `processWikilink` and `resolveWikilink`, so the case transform, the default extension (`0.7.4` is a note without one, not `0.7.4` with `.4`) and the `shortest` resolution apply.
 
-6. **The defaults are held equal.** A test renders `package.json` beside a notebook opened without configuration: a setting that maps to a crossnote option one to one keeps crossnote's default, so the two do not drift again as the math delimiters and the size of the HTML5 players did (crossnote#716).
+6. **The defaults are held equal.** A test holds the defaults of `package.json` against `getDefaultNotebookConfig()` of the crossnote the extension pins — what a notebook opened without configuration receives: a setting that maps to a crossnote option one to one keeps crossnote's default, and a setting that names no option is one of the host alone, known by name, so the two do not drift again as the math delimiters and the size of the HTML5 players did (crossnote#716).
 
 ## What stays in the host, checked
 
