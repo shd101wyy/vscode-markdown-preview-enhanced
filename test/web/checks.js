@@ -725,45 +725,79 @@ module.exports = async function runChecks(workbench, { check, note, shot }) {
 
   // ---- 7. a diff preview ---------------------------------------------------
   // `enableDiffPreview` is on in the settings of the folder: a preview opened
-  // while a diff editor is active is the inline diff of its two sides.
+  // while a diff editor is active is the inline diff of its two sides. The two
+  // files are compared the way the Explorer does it — "Select for Compare",
+  // then "Compare with Selected": the picker of "File: Compare Active File
+  // With..." finds no file of the folder here (the test server has no file
+  // search).
+  /** A command of the context menu of a file in the Explorer. */
+  const explorerContextMenu = async (name, title) => {
+    const point = await explorerRow(name);
+    if (!point) throw new Error(`the Explorer does not list ${name}`);
+    await workbench.mouse.click(point.x, point.y, { button: 'right' });
+    // The menu is the workbench's own: its rows are found by the titles they
+    // carry. A right click that opens no menu is made again.
+    const textsOf = () =>
+      workbench.evaluate(() => {
+        const view = document.querySelector('.context-view');
+        return view
+          ? Array.from(view.querySelectorAll('*'))
+              .filter((e) => e.children.length === 0)
+              .map((e) => (e.textContent || '').trim())
+              .filter(Boolean)
+          : [];
+      });
+    let texts = [];
+    for (let attempt = 0; attempt < 3 && !texts.length; attempt++) {
+      texts = await until(textsOf, (list) => list.length > 0, 2500, 100).catch(
+        () => [],
+      );
+      if (!texts.length) {
+        await workbench.mouse.click(point.x, point.y, {
+          button: 'right',
+        });
+      }
+    }
+    if (!texts.includes(title)) {
+      throw new Error(
+        `no "${title}" in the context menu of ${name}: ${JSON.stringify(texts)}`,
+      );
+    }
+    const item = await workbench.evaluate((title) => {
+      const label = Array.from(
+        document.querySelectorAll('.context-view *'),
+      ).find(
+        (e) =>
+          e.children.length === 0 && (e.textContent || '').trim() === title,
+      );
+      const b = label.getBoundingClientRect();
+      return {
+        x: b.left + Math.min(40, b.width / 2),
+        y: b.top + b.height / 2,
+      };
+    }, title);
+    // The row is hovered first: the click then lands on the row, and Enter
+    // takes the row that has the focus, as a key would.
+    await workbench.mouse.move(item.x, item.y);
+    await sleep(300);
+    await workbench.mouse.click(item.x, item.y);
+    await sleep(300);
+    if (
+      await workbench.evaluate(() => !!document.querySelector('.context-view'))
+    ) {
+      await workbench.keyboard.press('Enter');
+      await sleep(600);
+    }
+  };
   await openFile('diff-new.md');
-  // "File: Compare Active File With..." asks for the file to compare with.
-  await command('File: Compare Active File With...');
-  await until(
-    () =>
-      workbench.evaluate(() => {
-        const input = document.querySelector('.quick-input-widget input.input');
-        return input && input.offsetParent !== null ? input.value : null;
-      }),
-    (value) => typeof value === 'string',
-    10000,
-    100,
-  );
-  await workbench.keyboard.type('diff-old.md', { delay: 2 });
-  const other = await until(
-    () =>
-      workbench.evaluate(() => {
-        const row = document.querySelector(
-          '.quick-input-list .monaco-list-row',
-        );
-        if (!row) return null;
-        const label = (row.querySelector('.label-name') || {}).textContent;
-        if (label !== 'diff-old.md') return null;
-        const b = row.getBoundingClientRect();
-        return { x: b.left + 40, y: b.top + b.height / 2 };
-      }),
-    (p) => !!p,
-    8000,
-    100,
-  );
-  await workbench.mouse.click(other.x, other.y);
+  await explorerContextMenu('diff-old.md', 'Select for Compare');
+  await explorerContextMenu('diff-new.md', 'Compare with Selected');
   await until(
     () => workbench.evaluate(EDITOR_GROUPS),
     (groups) =>
-      groups.some((g) =>
-        g.tabs.some(
-          (t) => t.includes('diff-new.md') && t.includes('diff-old.md'),
-        ),
+      groups.some(
+        (g) =>
+          g.active.includes('diff-old.md') && g.active.includes('diff-new.md'),
       ),
     20000,
   );
