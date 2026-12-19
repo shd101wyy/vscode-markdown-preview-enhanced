@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.43] - 2026-12-19
+
 ### Features
 
 - **Links to other applications can be opened from the preview** — adds `markdown-preview-enhanced.additionalLinkSchemes`, an application-scoped list of scheme names (`[]` by default) for links such as `[paper](zotero://select/items/ABC)`. Such a link was resolved as a file path, and a click tried to open a file that does not exist; with its scheme on the list it keeps its address, a click hands the URI to the application registered for the scheme, and a warning says when no application takes it. A list with a reserved scheme — `javascript`, `file`, and every scheme that begins with `vscode` — is refused as a whole with a warning, and the settings editor marks such a value. A change of the setting takes effect without a reload. It is the setting for crossnote's `securityPolicy.additionalLinkSchemes` ([crossnote#658](https://github.com/shd101wyy/crossnote/pull/658) by @mirinae3145) ([#2511](https://github.com/shd101wyy/vscode-markdown-preview-enhanced/pull/2511), [#2529](https://github.com/shd101wyy/vscode-markdown-preview-enhanced/pull/2529), [#2531](https://github.com/shd101wyy/vscode-markdown-preview-enhanced/pull/2531) by @shd101wyy; [#2506](https://github.com/shd101wyy/vscode-markdown-preview-enhanced/issues/2506) reported by @mirinae3145; [crossnote#706](https://github.com/shd101wyy/crossnote/pull/706) by @shd101wyy).
