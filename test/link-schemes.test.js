@@ -55,6 +55,7 @@ suite('link schemes', function () {
         contents: [
           "export { default as NotebooksManager } from './src/notebooks-manager';",
           "export { initExtensionCommon } from './src/extension-common';",
+          "export { PreviewProvider } from './src/preview-provider';",
           "export { Uri } from 'vscode';",
         ].join('\n'),
         resolveDir: path.join(__dirname, '..'),
@@ -282,6 +283,95 @@ suite('link schemes', function () {
       assert.strictEqual(recorder.notebookInits.length, 1);
       assert.deepStrictEqual(recorder.warnings, []);
       assert.deepStrictEqual(logged, []);
+    });
+  });
+
+  suite('a change of the setting while the extension runs', () => {
+    const activation = async () => {
+      setConfiguration({ additionalLinkSchemes: ['zotero'] });
+      setNotebookInit(notebookWithPolicy);
+      // The notebooks of the stub carry their path as a string: whatever is
+      // asked about the folder answers the one folder.
+      setWorkspaceFolders([folderOf('/ws')]);
+      setWorkspaceFolderResolver(() => folderOf('/ws'));
+      const registered = recorder.configurationChangeHandlers.length;
+      await managerBundle.initExtensionCommon({
+        subscriptions: [],
+        extensionUri: managerBundle.Uri.file('/ext'),
+        extensionPath: '/ext',
+        extensionMode: 1,
+        globalState: {
+          get: (_key, defaultValue) => defaultValue,
+          update: async () => {},
+        },
+        workspaceState: {
+          get: (_key, defaultValue) => defaultValue,
+          update: async () => {},
+        },
+      });
+      // The handlers of this activation: other suites register theirs in the
+      // same recorder.
+      return recorder.configurationChangeHandlers.slice(registered);
+    };
+    const settle = async () => {
+      for (let i = 0; i < 20; i++) {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    };
+    const policies = () =>
+      recorder.notebookInits.map(
+        (init) => init.securityPolicy?.additionalLinkSchemes,
+      );
+
+    teardown(() => {
+      recorder.createdPanels.forEach((panel) => panel.dispose());
+    });
+
+    test('is applied without a reload: the notebooks are opened again with the new list', async () => {
+      const handlers = await activation();
+      const manager = managerBundle.PreviewProvider.notebooksManager;
+      const uri = managerBundle.Uri.file('/ws/a.md');
+      const first = await manager.getNotebook(uri);
+      assert.deepStrictEqual(policies(), [['zotero']]);
+
+      // The user adds a scheme while the window is open.
+      setConfiguration({ additionalLinkSchemes: ['zotero', 'obsidian'] });
+      handlers.forEach((handler) =>
+        handler({
+          affectsConfiguration: (key) =>
+            key === 'markdown-preview-enhanced' ||
+            key === 'markdown-preview-enhanced.additionalLinkSchemes',
+        }),
+      );
+      await settle();
+
+      const second = await manager.getNotebook(uri);
+      assert.notStrictEqual(second, first);
+      assert.deepStrictEqual(policies(), [
+        ['zotero'],
+        ['zotero', 'obsidian'],
+      ]);
+    });
+
+    test('a change of another setting keeps the notebooks', async () => {
+      const handlers = await activation();
+      const manager = managerBundle.PreviewProvider.notebooksManager;
+      const uri = managerBundle.Uri.file('/ws/a.md');
+      await manager.getNotebook(uri);
+      const opened = recorder.notebookInits.length;
+
+      setConfiguration({ previewTheme: 'github-light.css' });
+      handlers.forEach((handler) =>
+        handler({
+          affectsConfiguration: (key) =>
+            key === 'markdown-preview-enhanced' ||
+            key === 'markdown-preview-enhanced.previewTheme',
+        }),
+      );
+      await settle();
+      await manager.getNotebook(uri);
+
+      assert.strictEqual(recorder.notebookInits.length, opened);
     });
   });
 

@@ -303,6 +303,26 @@ class NotebooksManager {
     );
   }
 
+  /**
+   * Every notebook is opened again with its next use, and the previews take
+   * the one that is current: for a setting that is given to crossnote when a
+   * notebook is opened — the schemes of `additionalLinkSchemes`.
+   */
+  public openNotebooksAgain(): void {
+    this.forgetNotebooks();
+    getAllPreviewProviders().forEach((provider) =>
+      provider.takeTheCurrentNotebook(),
+    );
+  }
+
+  /** No notebook is kept: each is opened again with its next use. */
+  private forgetNotebooks(): void {
+    this.notebooks = [];
+    getAllPreviewProviders().forEach((provider) =>
+      provider.forgetItsNotebook(),
+    );
+  }
+
   /** Whether VS Code reports another trust than the notebooks were last told of. */
   public trustChanged(): boolean {
     return vscode.workspace.isTrusted !== this.trustAsLastSeen;
@@ -340,10 +360,7 @@ class NotebooksManager {
     const takenBack = !vscode.workspace.isTrusted;
     this.failedNotebookPaths.clear();
     if (takenBack) {
-      this.notebooks = [];
-      getAllPreviewProviders().forEach((provider) =>
-        provider.forgetItsNotebook(),
-      );
+      this.forgetNotebooks();
       disposeCrossnoteServer();
     }
     getAllPreviewProviders().forEach((provider) =>
