@@ -1449,12 +1449,14 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.workspace.onDidSaveTextDocument(async (document) => {
       if (isMarkdownFile(document)) {
+        // The document that was saved is handed to every preview it belongs
+        // to: what a note does on a save runs in one render of it — its
+        // preview, or the diff whose modified side it is.
         const previewProvider = await getPreviewContentProvider(document.uri);
-        previewProvider.updateMarkdown(document.uri, true);
+        previewProvider.updateMarkdown(document.uri, true, document.uri);
         for (const provider of getAllPreviewProviders()) {
           for (const {
             anchorUri,
-            side,
           } of provider.getDiffAnchorUrisMatchingDocument(document.uri)) {
             if (
               provider === previewProvider &&
@@ -1462,7 +1464,7 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
             ) {
               continue;
             }
-            provider.updateMarkdown(anchorUri, side === 'modified');
+            provider.updateMarkdown(anchorUri, true, document.uri);
           }
         }
       } else {
@@ -1552,9 +1554,9 @@ export async function initExtensionCommon(context: vscode.ExtensionContext) {
         ) {
           notebooksManager.openNotebooksAgain();
         }
-        if (!getMPEConfig<boolean>('enableDiffPreview')) {
-          sidePanelProvider.clearDiffSource();
-        }
+        // A diff preview keeps its pair while `enableDiffPreview` is off, and
+        // shows the diff again when the setting is turned back on.
+        sidePanelProvider.refreshDescription();
         notebooksManager.updateAllNotebooksConfig();
         if (
           event.affectsConfiguration(

@@ -1553,4 +1553,358 @@ suite('diff preview provider & opt-in entry points', function () {
       });
     },
   );
+
+  suite(
+    '7. What is read, what a save runs, the setting, the Side Panel',
+    function () {
+      const DIFF_ON = {
+        previewMode: 'Single Preview',
+        markdownFileExtensions: ['.md'],
+        showPreviewTabTitlePrefix: true,
+        liveUpdate: true,
+        liveUpdateDebounceMs: 0,
+        enableDiffPreview: true,
+      };
+
+      function fireConfigurationChange() {
+        for (const handler of recorder.configurationChangeHandlers) {
+          handler({
+            affectsConfiguration: (section) =>
+              section === 'markdown-preview-enhanced',
+          });
+        }
+      }
+
+      async function fireSave(document) {
+        for (const handler of recorder.textDocumentSaveHandlers) {
+          await handler(document);
+        }
+        await settle();
+      }
+
+      /** A diff of the saved `a.md` against its HEAD, as the tests open it. */
+      async function openGitDiffOf(markdown) {
+        const originalUri = bundle.vscode.Uri.parse('git:///ws/a.md?ref=HEAD');
+        const modifiedUri = bundle.vscode.Uri.file('/ws/a.md');
+        const originalDoc = makeDocument(originalUri, 'old ' + markdown);
+        const modifiedDoc = makeDocument(modifiedUri, markdown);
+        installDocuments([originalDoc, modifiedDoc]);
+        setActiveTextEditor(makeEditor(modifiedDoc));
+        setTabGroups([makeDiffTabGroup(originalUri, modifiedUri)]);
+        await runCommand('markdown-preview-enhanced.openPreviewToTheSide');
+        return {
+          originalDoc,
+          modifiedDoc,
+          originalUri,
+          modifiedUri,
+          panel: recorder.createdPanels.at(-1),
+        };
+      }
+
+      test('a side of a diff that is not open and outside every workspace folder is not opened while the workspace is not trusted: the preview shows the note', async function () {
+        setWorkspaceTrusted(false);
+        bundle.PreviewProvider.notebooksManager.syncTrust();
+        await settle();
+        setConfiguration(DIFF_ON);
+
+        const outsideUri = bundle.vscode.Uri.file('/outside/secret.md');
+        const insideUri = bundle.vscode.Uri.file('/ws/a.md');
+        const insideDoc = makeDocument(insideUri, 'inside', { isDirty: false });
+        const opened = [];
+        setOpenTextDocumentResolver(async (uri) => {
+          opened.push(uri.toString());
+          const found = [insideDoc].find(
+            (doc) => doc.uri.toString() === uri.toString(),
+          );
+          if (found) {
+            return found;
+          }
+          throw new Error(`not open: ${uri.toString()}`);
+        });
+        setTextDocuments([insideDoc]);
+        setActiveTextEditor(makeEditor(insideDoc));
+        setTabGroups([makeDiffTabGroup(outsideUri, insideUri)]);
+
+        await runCommand('markdown-preview-enhanced.openPreviewToTheSide');
+
+        const panel = recorder.createdPanels.at(-1);
+        assert.strictEqual(parseDiffCalls.length, 0);
+        assert.ok(
+          !opened.includes(outsideUri.toString()),
+          'the file outside the workspace was not opened',
+        );
+        assert.strictEqual(
+          panel.webview.html,
+          '<html><div class="normal">inside</div></html>',
+        );
+
+        // Trusted again: the file is opened and the diff is shown.
+        setWorkspaceTrusted(true);
+        bundle.PreviewProvider.notebooksManager.syncTrust();
+        await settle();
+        setOpenTextDocumentResolver(async (uri) => {
+          opened.push(uri.toString());
+          return uri.toString() === outsideUri.toString()
+            ? makeDocument(outsideUri, 'outside')
+            : insideDoc;
+        });
+        await fireSave(insideDoc);
+        assert.ok(opened.includes(outsideUri.toString()));
+        // The surface became a diff again: its page was made again.
+        assert.ok(panel.webview.html.includes('class="diff"'));
+      });
+
+      test('a save renders one diff for the tab and the Side Panel alike, and runs what the note does on a save once', async function () {
+        setConfiguration(DIFF_ON);
+        const { modifiedDoc, panel } = await openGitDiffOf('new');
+        const view = makeWebviewView();
+        await sidePanelRegistration.provider.resolveWebviewView(view);
+        await runCommand('markdown-preview-enhanced.openPreviewInSidePanel');
+        assert.ok(view.webview.html.includes('class="diff"'));
+
+        const before = parseDiffCalls.length;
+        await fireSave(modifiedDoc);
+        const calls = parseDiffCalls.slice(before);
+        assert.strictEqual(calls.length, 1);
+        assert.strictEqual(calls[0].options.triggeredBySave, true);
+        // Both surfaces are told what the one render found.
+        modifiedDoc.setText('saved');
+        await fireSave(modifiedDoc);
+        assert.ok(
+          panel.postedMessages
+            .filter((m) => m.command === 'updateHtml')
+            .at(-1)
+            .html.includes('saved'),
+        );
+        assert.ok(
+          view.postedMessages
+            .filter((m) => m.command === 'updateHtml')
+            .at(-1)
+            .html.includes('saved'),
+        );
+      });
+
+      test('a save runs what the note does on a save once, with a normal preview and a diff preview of the note', async function () {
+        setConfiguration({ ...DIFF_ON, previewMode: 'Multiple Previews' });
+        const originalUri = bundle.vscode.Uri.parse('git:///ws/a.md?ref=HEAD');
+        const modifiedUri = bundle.vscode.Uri.file('/ws/a.md');
+        const originalDoc = makeDocument(originalUri, 'old');
+        const modifiedDoc = makeDocument(modifiedUri, 'new');
+        installDocuments([originalDoc, modifiedDoc]);
+        const provider = await bundle.PreviewProvider.getPreviewContentProvider(
+          modifiedUri,
+          makeExtensionContext(),
+        );
+        // A normal preview of the note, pinned as a custom editor's.
+        const customPanel = makeCustomPanel();
+        await provider.initPreview({
+          sourceUri: modifiedUri,
+          document: modifiedDoc,
+          webviewPanel: customPanel,
+          viewOptions: { viewColumn: 1, preserveFocus: true },
+          isCustomEditor: true,
+        });
+        // And a diff preview of it.
+        setActiveTextEditor(makeEditor(modifiedDoc));
+        setTabGroups([makeDiffTabGroup(originalUri, modifiedUri)]);
+        await runCommand('markdown-preview-enhanced.openPreviewToTheSide');
+
+        const mdBefore = parseMdCalls.length;
+        const diffBefore = parseDiffCalls.length;
+        await fireSave(modifiedDoc);
+        const runs = [
+          ...parseMdCalls.slice(mdBefore),
+          ...parseDiffCalls.slice(diffBefore),
+        ].map((call) => call.options.triggeredBySave);
+        assert.ok(runs.length >= 2, 'both surfaces are rendered');
+        assert.strictEqual(runs.filter(Boolean).length, 1);
+      });
+
+      test('saving the original side of a diff does not run what the note does on a save', async function () {
+        setConfiguration(DIFF_ON);
+        // The file is the original side, the revision the modified one: the
+        // preview is anchored at the file.
+        const originalUri = bundle.vscode.Uri.file('/ws/old.md');
+        const modifiedUri = bundle.vscode.Uri.parse(
+          'git:///ws/old.md?ref=HEAD',
+        );
+        const originalDoc = makeDocument(originalUri, 'edited');
+        const modifiedDoc = makeDocument(modifiedUri, 'head');
+        installDocuments([originalDoc, modifiedDoc]);
+        setActiveTextEditor(makeEditor(originalDoc));
+        setTabGroups([makeDiffTabGroup(originalUri, modifiedUri)]);
+        await runCommand('markdown-preview-enhanced.openPreviewToTheSide');
+
+        const before = parseDiffCalls.length;
+        await fireSave(originalDoc);
+        assert.strictEqual(parseDiffCalls.length, before + 1);
+        assert.strictEqual(
+          parseDiffCalls[parseDiffCalls.length - 1].options.triggeredBySave,
+          false,
+        );
+        assert.strictEqual(
+          parseMdCalls.filter((call) => call.options.triggeredBySave).length,
+          0,
+        );
+      });
+
+      test('turning the setting off shows the note, and turning it back on shows the diff again', async function () {
+        setConfiguration(DIFF_ON);
+        const { modifiedDoc, panel } = await openGitDiffOf('new');
+        const view = makeWebviewView();
+        await sidePanelRegistration.provider.resolveWebviewView(view);
+        await runCommand('markdown-preview-enhanced.openPreviewInSidePanel');
+
+        setConfiguration({ ...DIFF_ON, enableDiffPreview: false });
+        fireConfigurationChange();
+        await settle();
+        assert.strictEqual(panel.title, 'Preview a.md');
+        assert.strictEqual(view.description, 'a.md');
+        assert.ok(panel.webview.html.includes('class="normal"'));
+        assert.ok(view.webview.html.includes('class="normal"'));
+
+        setConfiguration(DIFF_ON);
+        fireConfigurationChange();
+        await settle();
+        assert.strictEqual(panel.title, 'Preview [Diff] a.md');
+        assert.strictEqual(view.description, '[Diff] a.md');
+        assert.ok(panel.webview.html.includes('class="diff"'));
+        assert.ok(view.webview.html.includes('class="diff"'));
+      });
+
+      test('the Side Panel opened on its own shows the diff of the active diff tab', async function () {
+        setConfiguration(DIFF_ON);
+        const originalUri = bundle.vscode.Uri.parse('git:///ws/a.md?ref=HEAD');
+        const modifiedUri = bundle.vscode.Uri.file('/ws/a.md');
+        const originalDoc = makeDocument(originalUri, 'old');
+        const modifiedDoc = makeDocument(modifiedUri, 'new');
+        installDocuments([originalDoc, modifiedDoc]);
+        setActiveTextEditor(makeEditor(modifiedDoc));
+        setTabGroups([makeDiffTabGroup(originalUri, modifiedUri)]);
+
+        const view = makeWebviewView();
+        await sidePanelRegistration.provider.resolveWebviewView(view);
+        assert.strictEqual(view.description, '[Diff] a.md');
+        assert.ok(view.webview.html.includes('class="diff"'));
+
+        // With the setting off it shows the note.
+        setConfiguration({ ...DIFF_ON, enableDiffPreview: false });
+        fireConfigurationChange();
+        await settle();
+        assert.strictEqual(view.description, 'a.md');
+        assert.ok(view.webview.html.includes('class="normal"'));
+      });
+
+      test('a presentation that has no inline diff is told once, for a tab and the Side Panel alike', async function () {
+        setConfiguration(DIFF_ON);
+        const originalUri = bundle.vscode.Uri.parse(
+          'git:///ws/deck.md?ref=HEAD',
+        );
+        const modifiedUri = bundle.vscode.Uri.file('/ws/deck.md');
+        const originalDoc = makeDocument(originalUri, '<!-- slide -->\n# Deck');
+        const modifiedDoc = makeDocument(modifiedUri, '# Deck');
+        installDocuments([originalDoc, modifiedDoc]);
+        setActiveTextEditor(makeEditor(modifiedDoc));
+        setTabGroups([makeDiffTabGroup(originalUri, modifiedUri)]);
+        await runCommand('markdown-preview-enhanced.openPreviewToTheSide');
+        const view = makeWebviewView();
+        await sidePanelRegistration.provider.resolveWebviewView(view);
+        await runCommand('markdown-preview-enhanced.openPreviewInSidePanel');
+        assert.strictEqual(recorder.infos.length, 1);
+      });
+
+      test('the original of a translation restores a diff preview as a diff', async function () {
+        setConfiguration(DIFF_ON);
+        const { modifiedUri, panel } = await openGitDiffOf('new');
+        // The command returns before the preview is made again.
+        await runCommand('_crossnote.restoreOriginal', modifiedUri.toString());
+        await settle();
+        assert.strictEqual(panel.title, 'Preview [Diff] a.md');
+        assert.ok(panel.webview.html.includes('class="diff"'));
+      });
+
+      test('a message that asks to open a file other than the source of its surface is dropped, and a diff that cannot be reopened rejects nowhere', async function () {
+        setConfiguration(DIFF_ON);
+        const { modifiedUri, panel } = await openGitDiffOf('new');
+        // Forward registered commands, as the extension host does; the diff
+        // editor cannot be opened for the revision.
+        setExecuteCommandHandler(async (id, ...args) => {
+          if (id === 'vscode.diff') {
+            throw new Error('no such revision');
+          }
+          const handler = recorder.commands.get(id);
+          if (handler) {
+            return handler(...args);
+          }
+        });
+        const unhandled = [];
+        const onUnhandled = (reason) => unhandled.push(reason);
+        process.on('unhandledRejection', onUnhandled);
+        try {
+          recorder.executedCommands.length = 0;
+          recorder.shownDocuments.length = 0;
+          panel.receiveMessage({
+            command: 'openExternalEditor',
+            args: ['file:///etc/passwd'],
+          });
+          await settle();
+          assert.strictEqual(
+            recorder.executedCommands.filter(
+              (c) => c.id === '_crossnote.openExternalEditor',
+            ).length,
+            0,
+          );
+          assert.strictEqual(recorder.shownDocuments.length, 0);
+
+          // The source of the surface is opened, as the diff it shows.
+          panel.receiveMessage({
+            command: 'openExternalEditor',
+            args: [modifiedUri.toString()],
+          });
+          await settle();
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          assert.strictEqual(
+            recorder.executedCommands.filter((c) => c.id === 'vscode.diff')
+              .length,
+            1,
+          );
+          assert.strictEqual(unhandled.length, 0);
+        } finally {
+          process.off('unhandledRejection', onUnhandled);
+        }
+      });
+
+      test('a diff that fails to render leaves the surface showing the note', async function () {
+        setConfiguration(DIFF_ON);
+        setMarkdownEngine(() => ({
+          isPreviewInPresentationMode: false,
+          clearCaches: () => {},
+          parseMD: async (inputString) => ({
+            html: `<div class="normal">${inputString}</div>`,
+            markdown: inputString,
+            tocHTML: '',
+            yamlConfig: {},
+            JSAndCssFiles: [],
+          }),
+          parseDiffMD: async () => {
+            throw new Error('the diff failed');
+          },
+          generateHTMLTemplateForPreview: async (args) =>
+            args.parsedOutput
+              ? `<html>${args.parsedOutput.html}</html>`
+              : `<html><div class="normal">${args.inputString}</div></html>`,
+        }));
+        const { panel } = await openGitDiffOf('new');
+        assert.strictEqual(
+          panel.webview.html,
+          '<html><div class="normal">new</div></html>',
+        );
+        assert.ok(
+          recorder.errors.some((message) =>
+            message.includes('the diff failed'),
+          ),
+        );
+      });
+    },
+  );
 });

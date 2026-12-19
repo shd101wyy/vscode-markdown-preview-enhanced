@@ -18,6 +18,16 @@ export interface DiffPair {
   readonly title?: string;
 }
 
+/** Whether the diff preview is on: a surface keeps its pair while it is off, and shows the note. */
+export function diffPreviewIsOn(): boolean {
+  return Boolean(getMPEConfig<boolean>('enableDiffPreview'));
+}
+
+/** Two pairs with the same key are the same diff (`isSameDiffPair`). */
+export function diffPairKey(diffSource: DiffPair): string {
+  return `${diffSource.originalUri.toString()}\0${diffSource.modifiedUri.toString()}`;
+}
+
 /**
  * Open a preview's source in VS Code — reopening the diff editor (`vscode.diff`)
  * when the preview is showing a diff pair, or the normal text document otherwise.

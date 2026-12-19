@@ -3,9 +3,11 @@ import * as vscode from 'vscode';
 import { supportsSecondarySidebar } from './auto-preview-filter';
 import {
   DiffPair,
+  diffPreviewIsOn,
   isSameDiffDocumentUri,
   isSameDiffPair,
   openPreviewSourceInEditor,
+  resolveActiveDiffPair,
 } from './diff-preview';
 import {
   PreviewProvider,
@@ -75,6 +77,11 @@ export class SidePanelPreviewProvider implements vscode.WebviewViewProvider {
       : SIDE_PANEL_LEGACY_VIEW_ID;
   }
 
+  /** The description says whether the preview shows a diff, which `enableDiffPreview` decides. */
+  public refreshDescription(): void {
+    this.updateDescription();
+  }
+
   public async setLocked(locked: boolean): Promise<void> {
     this.locked = locked;
     this.updateDescription();
@@ -84,17 +91,6 @@ export class SidePanelPreviewProvider implements vscode.WebviewViewProvider {
   public async toggleLock(): Promise<boolean> {
     await this.setLocked(!this.locked);
     return this.locked;
-  }
-
-  public clearDiffSource(): void {
-    this.currentDiffSource = undefined;
-    if (this.pendingOpenRequest) {
-      this.pendingOpenRequest = {
-        ...this.pendingOpenRequest,
-        diffSource: undefined,
-      };
-    }
-    this.updateDescription();
   }
 
   public async openPreview({
@@ -261,13 +257,27 @@ export class SidePanelPreviewProvider implements vscode.WebviewViewProvider {
       }
     }
 
+    // The active editor, as a preview of it is opened: the diff of its tab
+    // while the diff preview is on.
     const activeEditor = vscode.window.activeTextEditor;
     if (activeEditor && isMarkdownFile(activeEditor.document)) {
+      const diffSource = diffPreviewIsOn()
+        ? resolveActiveDiffPair(activeEditor.document.uri)
+        : undefined;
+      const sourceUri = diffSource
+        ? diffSource.anchorUri
+        : activeEditor.document.uri;
+      const document =
+        diffSource &&
+        !isSameDiffDocumentUri(activeEditor.document.uri, sourceUri)
+          ? await vscode.workspace.openTextDocument(sourceUri)
+          : activeEditor.document;
       await this.openPreview({
-        sourceUri: activeEditor.document.uri,
-        document: activeEditor.document,
+        sourceUri,
+        document,
         cursorLine: getEditorActiveCursorLine(activeEditor),
         preserveFocus: true,
+        diffSource,
       });
       return;
     }
@@ -502,7 +512,7 @@ export class SidePanelPreviewProvider implements vscode.WebviewViewProvider {
     if (this.locked) {
       parts.push('[Locked]');
     }
-    if (this.currentDiffSource) {
+    if (this.currentDiffSource && diffPreviewIsOn()) {
       parts.push('[Diff]');
     }
     parts.push(baseName);
