@@ -10,6 +10,7 @@
 const recorder = {
   commands: new Map(),
   executedCommands: [],
+  buildWikis: [],
   webviewViewProviders: new Map(),
   clipboard: { text: null },
   warnings: [],
@@ -38,6 +39,7 @@ const recorder = {
   reset() {
     this.commands = new Map();
     this.executedCommands = [];
+    this.buildWikis = [];
     this.webviewViewProviders = new Map();
     this.clipboard = { text: null };
     this.warnings = [];
@@ -409,6 +411,15 @@ const VSCODE_STUB_SOURCE = `
     },
     DocumentLink: class { constructor(range, target) { this.range = range; this.target = target; } },
     Hover: class { constructor(contents, range) { this.contents = contents; this.range = range; } },
+    // What a completion is made of; nothing here reads the items but the
+    // tests.
+    CompletionItem: class {
+      constructor(label, kind) {
+        this.label = label;
+        this.kind = kind;
+      }
+    },
+    CompletionItemKind: { File: 20, Reference: 18, Keyword: 13 },
     MarkdownString: class {
       constructor(value = '') { this.value = value; }
       appendMarkdown(text) { this.value += text; return this; }
@@ -440,8 +451,6 @@ const CROSSNOTE_STUB_SOURCE = `
             notebookPath,
             notes: {},
             config: {},
-            // The markdown-it of the stub shows no line as written; the
-            // scan with a real one is tested in task-checkbox.test.js.
             md: { parse: () => [] },
             // What a notebook answers while it is asked about a file of its
             // directory: the stub has no disk.
@@ -495,10 +504,60 @@ const CROSSNOTE_STUB_SOURCE = `
     },
     ImageUploader: {},
     getDefaultNotebookConfig: () => ({}),
-    // Two dollar signs are currency signs here, so that a scan over a stub
-    // notebook leaves a marker between them a checkbox. The rule itself is
-    // tested against crossnote's own parser in task-checkbox.test.js.
-    isDollarMathSpan: () => false,
+    // The lines a fragment of a link names, as crossnote reads it (L12, 12,
+    // L12-L15); the function itself is crossnote's to test.
+    parseLineFragment: (fragment) => {
+      const found = /^L?([0-9]+)(?:-L?([0-9]+))?$/.exec(fragment);
+      if (!found) {
+        return null;
+      }
+      const line = (digits) => Math.max(0, Number(digits) - 1);
+      const first = line(found[1]);
+      const last = found[2] ? line(found[2]) : first;
+      return { startLine: first, endLine: Math.max(last, first) };
+    },
+    // The headings and the block ids of a note, as crossnote reads them: a
+    // line that starts with a hash and a space, and one that ends in a
+    // caret and a name. The functions themselves are crossnote's to test.
+    extractHeadings: (content) =>
+      content
+        .split('\\n')
+        .filter((line) => line.startsWith('# '))
+        .map((line) => ({ level: 1, text: line.slice(2), slug: line.slice(2).toLowerCase() })),
+    extractBlockIds: (content) =>
+      content
+        .split('\\n')
+        .filter((line) => line.includes(' ^'))
+        .map((line) => ({ id: line.slice(line.indexOf('^') + 1), body: line })),
+    // What the wiki export is asked for; the build itself is crossnote's.
+    buildWiki: async (options) => {
+      globalThis.__vscodeStubRecorder.buildWikis.push(options);
+      return { html: '<html></html>', files: [], failures: [] };
+    },
+    // A checkbox of a line, as crossnote toggles it: the marker at the
+    // offset given, or else the first one of the line. The function itself
+    // is crossnote's to test.
+    toggleTaskCheckboxLine: (line, offset) => {
+      const token = (at) => (at >= 0 ? line.slice(at, at + 3) : '');
+      const isMarker = (value) =>
+        value[0] === '[' && value[2] === ']' && ' xX'.includes(value[1]);
+      let at = offset;
+      if (at === undefined) {
+        // The first unchecked marker, or else the first checked one.
+        const unchecked = line.indexOf('[ ]');
+        at =
+          unchecked >= 0
+            ? unchecked
+            : [line.indexOf('[x]'), line.indexOf('[X]')]
+                .filter((index) => index >= 0)
+                .sort((a, b) => a - b)[0];
+      }
+      if (!isMarker(token(at))) {
+        return undefined;
+      }
+      const next = token(at) === '[ ]' ? '[x]' : '[ ]';
+      return line.slice(0, at) + next + line.slice(at + 3);
+    },
     loadConfigsInDirectory: async (directoryPath, _fs, create) => {
       globalThis.__vscodeStubRecorder.loadConfigsCalls.push({ directoryPath, create });
       // What the directory holds, as a test says it does.

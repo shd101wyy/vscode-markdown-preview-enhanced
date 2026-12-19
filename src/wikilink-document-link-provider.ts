@@ -1,4 +1,4 @@
-import { findFragmentTargetLine, matter, type Notebook } from 'crossnote';
+import { findFragmentTargetLine, type Notebook } from 'crossnote';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import NotebooksManager from './notebooks-manager';
@@ -176,12 +176,11 @@ export async function openWikilinkTarget(
     viewColumn: vscode.ViewColumn.Active,
   });
 
-  // Jump to the fragment line if one was specified.  Strip
-  // front-matter the same way the renderer does so line numbers
-  // match what `findFragmentTargetLine` returns.
+  // Jump to the fragment line if one was specified. The heading is looked
+  // for in the text of the note as it is, front matter included: the line
+  // found is a line of the document, as the preview's click reads it.
   if (fragment) {
-    const text = matter(doc.getText()).content;
-    const targetLine = findFragmentTargetLine(text, fragment);
+    const targetLine = findFragmentTargetLine(doc.getText(), fragment);
     if (targetLine >= 0) {
       const sel = new vscode.Selection(targetLine, 0, targetLine, 0);
       editor.selection = sel;
@@ -191,10 +190,11 @@ export async function openWikilinkTarget(
 }
 
 /**
- * Resolve a wikilink note name to an absolute URI.  Delegates to
- * the notebook's `resolveWikilink()` so editor-side alt+click
- * honours `wikiLinkResolution` (relative/shortest/absolute) and
- * lands on the same target the rendered preview links to.  If the
+ * Resolve a wikilink note name to an absolute URI, as a click on the link
+ * lands. Delegates to the notebook's `resolveWikilink()` so editor-side
+ * alt+click and the completion of a link's headings and blocks honour
+ * `wikiLinkResolution` (relative/shortest/absolute) and land on the same
+ * target the rendered preview links to. If the
  * resolved file doesn't exist, the URI is still returned so the
  * caller's auto-create step can write a stub there — Obsidian-style
  * click-to-create.
@@ -204,7 +204,7 @@ export async function openWikilinkTarget(
  * sibling-then-workspace-search heuristic when none is available
  * (untitled docs, scratch buffers).
  */
-async function resolveWikilinkUri(
+export async function resolveWikilinkUri(
   sourceUri: vscode.Uri,
   noteName: string,
   notebook?: Notebook,

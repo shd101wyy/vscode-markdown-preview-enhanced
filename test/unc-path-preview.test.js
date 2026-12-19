@@ -243,6 +243,46 @@ suite('preview of a file on a network share', function () {
     assert.deepStrictEqual(editor.edits, [{ replace: '- [x] item one' }]);
   });
 
+  test('toggles the checkbox at the column the page names, not the first of the line', async function () {
+    const { editor } = openDocument(
+      '\\\\NAS01\\docs\\a.md',
+      'Two on one line: [ ] first, [ ] second.\n',
+    );
+    await openPreviewToTheSide();
+
+    // The second marker of the line: the column of its `[`, as the page
+    // reports it.
+    await runCommand(
+      '_crossnote.clickTaskListCheckbox',
+      sourceUriGivenToTheWebview,
+      0,
+      'Two on one line: [ ] first, '.length,
+    );
+
+    assert.deepStrictEqual(editor.edits, [
+      { replace: 'Two on one line: [ ] first, [x] second.' },
+    ]);
+  });
+
+  test('a column that is not a whole number is dropped: the first marker of the line is toggled', async function () {
+    const { editor } = openDocument(
+      '\\\\NAS01\\docs\\a.md',
+      'Two on one line: [ ] first, [ ] second.\n',
+    );
+    await openPreviewToTheSide();
+
+    await runCommand(
+      '_crossnote.clickTaskListCheckbox',
+      sourceUriGivenToTheWebview,
+      0,
+      26.5,
+    );
+
+    assert.deepStrictEqual(editor.edits, [
+      { replace: 'Two on one line: [x] first, [ ] second.' },
+    ]);
+  });
+
   test('pastes an image into the editor of the file', async function () {
     const { editor } = openDocument('\\\\NAS01\\docs\\a.md', '# Title\n');
     await openPreviewToTheSide();

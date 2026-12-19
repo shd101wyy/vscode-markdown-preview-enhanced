@@ -4,7 +4,7 @@
  * Unit tests for src/link-schemes.ts.
  *
  * Pure helper, no vscode runtime needed — runs under plain mocha.  Same
- * esbuild-on-the-fly approach as line-fragment.test.js.  The `crossnote`
+ * esbuild-on-the-fly approach as click-link-address.test.js.  The `crossnote`
  * suite reads crossnote itself: what the notebooks manager catches when a
  * scheme is refused is a TypeError, and this pins that it is one.  The last
  * suite runs the notebooks manager on the stubs of test/vscode-stub.js: what

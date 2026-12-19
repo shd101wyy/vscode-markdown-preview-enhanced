@@ -18,6 +18,7 @@ const buildWiki = (crossnote as any).buildWiki as
       vscode?: boolean;
       globalConfigDirectory?: string;
       crossnoteBuildDirectory?: string;
+      trusted?: boolean;
       onProgress?: (info: {
         rendered: number;
         total: number;
@@ -73,6 +74,10 @@ export async function buildWikiHTML(
   const result = await buildWiki({
     directories: wikiDirectories(sourceUri),
     vscode: true,
+    // What the preview of a workspace that is not trusted refuses, the wiki
+    // built from it refuses too: the directory's own .crossnote, a file of a
+    // note from outside it.
+    trusted: vscode.workspace.isTrusted,
     globalConfigDirectory: globalConfigPath || undefined,
     crossnoteBuildDirectory: crossnoteBuildDirectory(context),
     onProgress: ({ rendered, total, root }) => {
