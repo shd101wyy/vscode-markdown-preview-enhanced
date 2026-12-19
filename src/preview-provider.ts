@@ -29,6 +29,8 @@ import {
   isBackingFileUri,
   isSameDiffDocumentUri,
   isSameDiffPair,
+  mayOpenDiffSide,
+  shownDiffPair,
 } from './diff-preview';
 import { hashBlock, splitMarkdownBlocks } from './markdown-blocks';
 import {
@@ -208,25 +210,28 @@ export function dispatchPreviewWebviewMessage(
     return;
   }
   const expectedSourceUri = getExpectedSourceUri();
+  // The URI of the surface's source as the message writes it, or undefined:
+  // the message is the webview's, and what it gives may not be a URI at all.
+  const namesTheSource = (value: unknown): boolean => {
+    if (typeof value !== 'string' || !expectedSourceUri) {
+      return false;
+    }
+    try {
+      return Uri.parse(value).toString() === expectedSourceUri.toString();
+    } catch {
+      return false;
+    }
+  };
   // `updateMarkdown` writes the file, so the URI has to be the expected one
   // exactly, not merely name the same file (`isSameUri`).
-  if (
-    command === 'updateMarkdown' &&
-    (typeof args[0] !== 'string' ||
-      !expectedSourceUri ||
-      Uri.parse(args[0]).toString() !== expectedSourceUri.toString())
-  ) {
+  if (command === 'updateMarkdown' && !namesTheSource(args[0])) {
     return;
   }
   // Only the source of the surface is opened: the message is the webview's
   // and names no other file. The diff pair is the surface's own, never one
   // the message gives.
   if (command === 'openExternalEditor') {
-    if (
-      typeof args[0] !== 'string' ||
-      !expectedSourceUri ||
-      Uri.parse(args[0]).toString() !== expectedSourceUri.toString()
-    ) {
+    if (!namesTheSource(args[0])) {
       return;
     }
     vscode.commands
@@ -978,13 +983,7 @@ export class PreviewProvider {
   }
 
   private canRefreshFromDisk(uri: vscode.Uri): boolean {
-    if (!isBackingFileUri(uri)) {
-      return false;
-    }
-    return (
-      vscode.workspace.isTrusted ||
-      vscode.workspace.getWorkspaceFolder(uri) !== undefined
-    );
+    return isBackingFileUri(uri) && mayOpenDiffSide(uri);
   }
 
   private async readDocumentText(
@@ -1008,20 +1007,9 @@ export class PreviewProvider {
   }
 
   /**
-   * Whether a side of a diff that is not open may be opened to be read. A
-   * file on the disk outside every folder of the workspace is not opened
-   * while the workspace is not trusted — a notebook that is not trusted
-   * reads no file from outside it — and what a content provider gives is
-   * read, as the diff editor reads it.
-   */
-  private mayOpenDiffSide(uri: vscode.Uri): boolean {
-    return !isBackingFileUri(uri) || this.canRefreshFromDisk(uri);
-  }
-
-  /**
    * A side of a diff: its document and text, or undefined where it may not be
-   * read. A document that is open is taken as it is — the diff editor has
-   * both sides open.
+   * read (`mayOpenDiffSide`). A document that is open is taken as it is — the
+   * diff editor has both sides open.
    */
   private async readDiffSide(
     uri: vscode.Uri,
@@ -1033,7 +1021,7 @@ export class PreviewProvider {
         : (vscode.workspace.textDocuments ?? []).find((open) =>
             isSameDiffDocumentUri(open.uri, uri),
           );
-    if (!document && !this.mayOpenDiffSide(uri)) {
+    if (!document && !mayOpenDiffSide(uri)) {
       return undefined;
     }
     return this.readDocumentText(uri, document);
@@ -1061,9 +1049,7 @@ export class PreviewProvider {
 
   /** The diff a surface shows: its pair while `enableDiffPreview` is on. The pair stays with the surface while the setting is off. */
   private shownDiffSource(surface: PreviewSurface): DiffPair | undefined {
-    return diffPreviewIsOn()
-      ? this.previewToDiffSourceMap.get(surface)
-      : undefined;
+    return shownDiffPair(this.previewToDiffSourceMap.get(surface));
   }
 
   private async renderSurfaceHtml({
@@ -1407,7 +1393,8 @@ export class PreviewProvider {
                 !this.customEditorPanels.has(previewPanel)
                   ? PreviewProvider.singlePreviewPanelSourceUriTarget
                   : sourceUri,
-              () => this.previewToDiffSourceMap.get(previewPanel),
+              // What the surface shows is opened: the diff while the setting is on, the note while it is off.
+              () => this.shownDiffSource(previewPanel),
             );
           },
           null,
@@ -1650,7 +1637,8 @@ export class PreviewProvider {
       panel.title = this.getPreviewTabTitle(
         sourceUri,
         PreviewProvider.singlePreviewLocked,
-        this.previewToDiffSourceMap.has(panel),
+        // The title says [Diff] while the diff is shown, not while the setting is off.
+        Boolean(this.shownDiffSource(panel)),
       );
     }
   }

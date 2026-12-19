@@ -6,8 +6,10 @@ import {
   diffPreviewIsOn,
   isSameDiffDocumentUri,
   isSameDiffPair,
+  mayOpenDiffSide,
   openPreviewSourceInEditor,
   resolveActiveDiffPair,
+  shownDiffPair,
 } from './diff-preview';
 import {
   PreviewProvider,
@@ -31,6 +33,61 @@ interface PendingSidePanelOpenRequest {
   cursorLine?: number;
   forceRefresh?: boolean;
   diffSource?: DiffPair;
+}
+
+/**
+ * What the Side Panel shows first for the editor that is active: the diff of
+ * its tab while the diff preview is on, and its own document otherwise —
+ * also where the anchor of the diff cannot be opened (`anchorDocumentOf`).
+ */
+async function firstPreviewOf(
+  editor: vscode.TextEditor,
+): Promise<PendingSidePanelOpenRequest> {
+  const note: PendingSidePanelOpenRequest = {
+    sourceUri: editor.document.uri,
+    document: editor.document,
+    cursorLine: getEditorActiveCursorLine(editor),
+  };
+  if (!diffPreviewIsOn()) {
+    return note;
+  }
+  const diffSource = resolveActiveDiffPair(editor.document.uri);
+  if (!diffSource) {
+    return note;
+  }
+  const document = await anchorDocumentOf(diffSource, editor.document);
+  return document
+    ? { ...note, sourceUri: diffSource.anchorUri, document, diffSource }
+    : note;
+}
+
+/**
+ * The document of the anchor of a diff, or undefined where there is none to
+ * show. A document that is open is taken as it is; one that is not is opened
+ * only where the file may be read (`mayOpenDiffSide`), and a file that is
+ * not there is no error.
+ */
+async function anchorDocumentOf(
+  diffSource: DiffPair,
+  open: vscode.TextDocument,
+): Promise<vscode.TextDocument | undefined> {
+  if (isSameDiffDocumentUri(open.uri, diffSource.anchorUri)) {
+    return open;
+  }
+  const alreadyOpen = (vscode.workspace.textDocuments ?? []).find((document) =>
+    isSameDiffDocumentUri(document.uri, diffSource.anchorUri),
+  );
+  if (alreadyOpen) {
+    return alreadyOpen;
+  }
+  if (!mayOpenDiffSide(diffSource.anchorUri)) {
+    return undefined;
+  }
+  try {
+    return await vscode.workspace.openTextDocument(diffSource.anchorUri);
+  } catch {
+    return undefined;
+  }
 }
 
 export class SidePanelPreviewProvider implements vscode.WebviewViewProvider {
@@ -205,7 +262,8 @@ export class SidePanelPreviewProvider implements vscode.WebviewViewProvider {
         dispatchPreviewWebviewMessage(
           message,
           () => this.currentSourceUri,
-          () => this.currentDiffSource,
+          // What the panel shows is opened: the diff while the setting is on, the note while it is off.
+          () => shownDiffPair(this.currentDiffSource),
         );
       },
       null,
@@ -261,23 +319,9 @@ export class SidePanelPreviewProvider implements vscode.WebviewViewProvider {
     // while the diff preview is on.
     const activeEditor = vscode.window.activeTextEditor;
     if (activeEditor && isMarkdownFile(activeEditor.document)) {
-      const diffSource = diffPreviewIsOn()
-        ? resolveActiveDiffPair(activeEditor.document.uri)
-        : undefined;
-      const sourceUri = diffSource
-        ? diffSource.anchorUri
-        : activeEditor.document.uri;
-      const document =
-        diffSource &&
-        !isSameDiffDocumentUri(activeEditor.document.uri, sourceUri)
-          ? await vscode.workspace.openTextDocument(sourceUri)
-          : activeEditor.document;
       await this.openPreview({
-        sourceUri,
-        document,
-        cursorLine: getEditorActiveCursorLine(activeEditor),
+        ...(await firstPreviewOf(activeEditor)),
         preserveFocus: true,
-        diffSource,
       });
       return;
     }
@@ -382,10 +426,11 @@ export class SidePanelPreviewProvider implements vscode.WebviewViewProvider {
     if (!this.currentSourceUri) {
       return;
     }
+    // The source is opened as the panel shows it: the diff while the setting is on, the note while it is off.
     await openPreviewSourceInEditor(
       this.currentSourceUri,
       vscode.ViewColumn.Active,
-      this.currentDiffSource,
+      shownDiffPair(this.currentDiffSource),
     );
   }
 

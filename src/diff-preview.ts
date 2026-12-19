@@ -3,6 +3,13 @@ import * as vscode from 'vscode';
 import { getMPEConfig } from './config';
 import { isMarkdownFile } from './utils';
 
+/** Whether a diff is shown while `enableDiffPreview` is on, never the pair kept while it is off. */
+export function shownDiffPair(
+  diffSource: DiffPair | undefined,
+): DiffPair | undefined {
+  return diffSource && diffPreviewIsOn() ? diffSource : undefined;
+}
+
 export type DiffSide = 'original' | 'modified';
 
 export interface DiffPair {
@@ -112,6 +119,21 @@ export function isBackingFileUri(uri: vscode.Uri): boolean {
     uri.scheme === 'file' ||
     uri.scheme === 'vscode-remote' ||
     uri.scheme === 'vscode-vfs'
+  );
+}
+
+/**
+ * Whether a file that is a side of a diff may be opened to be read. A file
+ * on the disk outside every folder of the workspace is not opened while the
+ * workspace is not trusted — a notebook that is not trusted reads no file
+ * from outside it — and what a content provider gives is read, as the diff
+ * editor reads it.
+ */
+export function mayOpenDiffSide(uri: vscode.Uri): boolean {
+  return (
+    !isBackingFileUri(uri) ||
+    vscode.workspace.isTrusted ||
+    vscode.workspace.getWorkspaceFolder(uri) !== undefined
   );
 }
 

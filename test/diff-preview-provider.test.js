@@ -1937,6 +1937,149 @@ suite('diff preview provider & opt-in entry points', function () {
           ),
         );
       });
+      test('the title of the single preview says no [Diff] while the setting is off, through a lock toggle', async function () {
+        setConfiguration(DIFF_ON);
+        const { modifiedDoc, panel } = await openGitDiffOf('new');
+        setConfiguration({ ...DIFF_ON, enableDiffPreview: false });
+        fireConfigurationChange();
+        await settle();
+        assert.strictEqual(panel.title, 'Preview a.md');
+
+        setActiveTextEditor(makeEditor(modifiedDoc));
+        await runCommand('markdown-preview-enhanced.togglePreviewLock');
+        assert.strictEqual(panel.title, 'Preview [Locked] a.md');
+
+        // With the setting on again the diff is shown, and the title says both.
+        setConfiguration(DIFF_ON);
+        fireConfigurationChange();
+        await settle();
+        assert.strictEqual(panel.title, 'Preview [Locked] [Diff] a.md');
+        assert.ok(panel.webview.html.includes('class="diff"'));
+        await runCommand('markdown-preview-enhanced.togglePreviewLock');
+        assert.strictEqual(panel.title, 'Preview [Diff] a.md');
+      });
+
+      test('the Side Panel opened on its own shows the note of the active editor, not its diff, where the anchor of the diff may not be opened', async function () {
+        setWorkspaceTrusted(false);
+        bundle.PreviewProvider.notebooksManager.syncTrust();
+        await settle();
+        setConfiguration(DIFF_ON);
+
+        // The active editor is the original of a diff whose modified side is a
+        // file outside every folder of the workspace.
+        const insideUri = bundle.vscode.Uri.file('/ws/a.md');
+        const outsideUri = bundle.vscode.Uri.file('/outside/a.md');
+        const insideDoc = makeDocument(insideUri, 'inside');
+        const opened = [];
+        setOpenTextDocumentResolver(async (uri) => {
+          opened.push(uri.toString());
+          throw new Error(`not opened: ${uri.toString()}`);
+        });
+        setTextDocuments([insideDoc]);
+        setActiveTextEditor(makeEditor(insideDoc));
+        setTabGroups([makeDiffTabGroup(insideUri, outsideUri)]);
+
+        const view = makeWebviewView();
+        await sidePanelRegistration.provider.resolveWebviewView(view);
+
+        assert.ok(
+          !opened.includes(outsideUri.toString()),
+          'the file outside the workspace was not opened',
+        );
+        assert.strictEqual(parseDiffCalls.length, 0);
+        assert.strictEqual(view.description, 'a.md');
+        assert.ok(view.webview.html.includes('class="normal">inside<'));
+      });
+
+      test('the Side Panel opened on its own shows the note of the active editor where the anchor of its diff is not there', async function () {
+        setConfiguration(DIFF_ON);
+        // The active editor is the original of a diff, a revision; the file
+        // of the modified side cannot be opened (it is deleted).
+        const originalUri = bundle.vscode.Uri.parse('git:///ws/a.md?ref=HEAD');
+        const modifiedUri = bundle.vscode.Uri.file('/ws/a.md');
+        const originalDoc = makeDocument(originalUri, 'old');
+        setOpenTextDocumentResolver(async () => {
+          throw new Error('file not found');
+        });
+        setTextDocuments([originalDoc]);
+        setActiveTextEditor(makeEditor(originalDoc));
+        setTabGroups([makeDiffTabGroup(originalUri, modifiedUri)]);
+
+        const view = makeWebviewView();
+        await sidePanelRegistration.provider.resolveWebviewView(view);
+
+        assert.strictEqual(parseDiffCalls.length, 0);
+        assert.strictEqual(view.description, 'a.md');
+        assert.ok(view.webview.html.includes('class="normal">old<'));
+      });
+
+      test('the source of a diff preview is opened as the note while the setting is off', async function () {
+        setConfiguration(DIFF_ON);
+        const { modifiedUri, panel } = await openGitDiffOf('new');
+        const view = makeWebviewView();
+        await sidePanelRegistration.provider.resolveWebviewView(view);
+        await runCommand('markdown-preview-enhanced.openPreviewInSidePanel');
+        setConfiguration({ ...DIFF_ON, enableDiffPreview: false });
+        fireConfigurationChange();
+        await settle();
+        // Forward registered commands, as the extension host does.
+        setExecuteCommandHandler(async (id, ...args) => {
+          const handler = recorder.commands.get(id);
+          if (handler) {
+            return handler(...args);
+          }
+        });
+
+        // From the page of the preview tab, and from the Side Panel.
+        recorder.executedCommands.length = 0;
+        recorder.shownDocuments.length = 0;
+        panel.receiveMessage({
+          command: 'openExternalEditor',
+          args: [modifiedUri.toString()],
+        });
+        await settle();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        await runCommand(
+          'markdown-preview-enhanced.openSidePanelSourceInEditor',
+        );
+
+        assert.strictEqual(
+          recorder.executedCommands.filter((c) => c.id === 'vscode.diff')
+            .length,
+          0,
+        );
+        assert.strictEqual(recorder.shownDocuments.length, 2);
+        assert.ok(
+          recorder.shownDocuments.every(
+            ({ doc }) => doc.uri.toString() === modifiedUri.toString(),
+          ),
+        );
+      });
+
+      test('a message whose argument is not a URI is dropped, and throws nowhere', async function () {
+        setConfiguration(DIFF_ON);
+        const { panel } = await openGitDiffOf('new');
+        // `Uri.parse` of VS Code throws on what is not a URI.
+        const parse = bundle.vscode.Uri.parse;
+        bundle.vscode.Uri.parse = () => {
+          throw new Error('Bad URI');
+        };
+        try {
+          recorder.executedCommands.length = 0;
+          panel.receiveMessage({
+            command: 'openExternalEditor',
+            args: ['::not a URI'],
+          });
+          panel.receiveMessage({
+            command: 'updateMarkdown',
+            args: ['::not a URI', '# changed'],
+          });
+          await settle();
+          assert.strictEqual(recorder.executedCommands.length, 0);
+        } finally {
+          bundle.vscode.Uri.parse = parse;
+        }
+      });
     },
   );
 });
