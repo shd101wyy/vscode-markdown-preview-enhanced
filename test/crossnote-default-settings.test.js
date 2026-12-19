@@ -27,10 +27,10 @@ const properties = JSON.parse(
  * default of that setting would drift as before.
  */
 const hostOnly = [
+  'additionalLinkSchemes',
   'aiTranslationAutoUpdate',
   'aiTranslationModel',
   'aiTranslationProvider',
-  'additionalLinkSchemes',
   'automaticallyShowPreviewInSidePanel',
   'automaticallyShowPreviewOfMarkdownBeingEdited',
   'clickPreviewToRevealSource',
@@ -83,7 +83,7 @@ suite(
       assert.deepStrictEqual(
         skipped.filter((name) => !hostOnly.includes(name)),
         [],
-        'no option of crossnote is named like this setting any more: renamed there?',
+        'no option of crossnote is named like this setting: an option crossnote renamed, or a setting of the extension alone that is not on the list',
       );
       assert.deepStrictEqual(
         hostOnly.filter((name) => !skipped.includes(name)),
