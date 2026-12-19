@@ -68,6 +68,13 @@ export class MarkdownPreviewEnhancedConfig implements NotebookConfig {
     return new MarkdownPreviewEnhancedConfig();
   }
 
+  /**
+   * A checkbox anywhere in a line is the parser's to make (crossnote#717).
+   * It is on for the preview of the extension, as the scan before it always
+   * was; a configuration file of the user's may turn it off.
+   */
+  public readonly enableTaskCheckboxSyntax: boolean = true;
+
   public readonly markdownFileExtensions: string[];
   public readonly configPath: string;
   public readonly markdownParser: MarkdownParser;

@@ -209,6 +209,22 @@ suite('a workspace that is not trusted', function () {
     assert.strictEqual(notebook.config.enableExtendedTableSyntax, true);
   });
 
+  test('makes a checkbox anywhere in a line, as the scan before it did; the configuration of the user may say otherwise', async function () {
+    // The parser makes the checkboxes (crossnote#717): nothing of the
+    // extension's comes before it.
+    const notebook = await openNotebook();
+    assert.strictEqual(notebook.config.enableTaskCheckboxSyntax, true);
+
+    // A `.crossnote` directory the user vouches for is theirs.
+    setConfigDirectories({
+      [WORKSPACE_CONFIG_DIRECTORY]: { enableTaskCheckboxSyntax: false },
+    });
+    const manager = new bundle.NotebooksManager(makeExtensionContext());
+    await manager.updateNotebookConfig(bundle.Uri.file('/ws/a.md'));
+    const reopened = await manager.getNotebook(bundle.Uri.file('/ws/a.md'));
+    assert.strictEqual(reopened.config.enableTaskCheckboxSyntax, false);
+  });
+
   test('creates the directory when a command asks for it, and reads nothing of it', async function () {
     setWorkspaceTrusted(false);
     setNotebookFsExists(() => false);

@@ -440,8 +440,6 @@ const CROSSNOTE_STUB_SOURCE = `
             notebookPath,
             notes: {},
             config: {},
-            // The markdown-it of the stub shows no line as written; the
-            // scan with a real one is tested in task-checkbox.test.js.
             md: { parse: () => [] },
             // What a notebook answers while it is asked about a file of its
             // directory: the stub has no disk.
@@ -495,10 +493,30 @@ const CROSSNOTE_STUB_SOURCE = `
     },
     ImageUploader: {},
     getDefaultNotebookConfig: () => ({}),
-    // Two dollar signs are currency signs here, so that a scan over a stub
-    // notebook leaves a marker between them a checkbox. The rule itself is
-    // tested against crossnote's own parser in task-checkbox.test.js.
-    isDollarMathSpan: () => false,
+    // A checkbox of a line, as crossnote toggles it: the marker at the
+    // offset given, or else the first one of the line. The function itself
+    // is crossnote's to test.
+    toggleTaskCheckboxLine: (line, offset) => {
+      const token = (at) => (at >= 0 ? line.slice(at, at + 3) : '');
+      const isMarker = (value) =>
+        value[0] === '[' && value[2] === ']' && ' xX'.includes(value[1]);
+      let at = offset;
+      if (at === undefined) {
+        // The first unchecked marker, or else the first checked one.
+        const unchecked = line.indexOf('[ ]');
+        at =
+          unchecked >= 0
+            ? unchecked
+            : [line.indexOf('[x]'), line.indexOf('[X]')]
+                .filter((index) => index >= 0)
+                .sort((a, b) => a - b)[0];
+      }
+      if (!isMarker(token(at))) {
+        return undefined;
+      }
+      const next = token(at) === '[ ]' ? '[x]' : '[ ]';
+      return line.slice(0, at) + next + line.slice(at + 3);
+    },
     loadConfigsInDirectory: async (directoryPath, _fs, create) => {
       globalThis.__vscodeStubRecorder.loadConfigsCalls.push({ directoryPath, create });
       // What the directory holds, as a test says it does.

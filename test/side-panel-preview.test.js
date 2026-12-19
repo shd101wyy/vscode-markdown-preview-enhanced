@@ -415,7 +415,7 @@ suite('side panel markdown preview', function () {
       assert.strictEqual(viewInstance.webview.html, '<html># Doc A2</html>');
     });
 
-    test('updateHtml carries the untransformed markdown for source mapping', async function () {
+    test('updateHtml carries the markdown as the engine was given it, for source mapping', async function () {
       const content = '- [ ] buy milk\n';
       await resolveAndOpen('/ws/a.md', content);
 
@@ -443,13 +443,11 @@ suite('side panel markdown preview', function () {
       }
 
       assert.ok(updateMessage, 'expected an updateHtml message');
-      // The source-mapping markdown keeps the editor's true columns …
+      // The markdown is the editor's text as it is …
       assert.strictEqual(updateMessage.markdown, content);
-      // … while the rendered HTML carries the checkbox transform.
-      assert.ok(
-        String(updateMessage.html).includes('mpe-task-checkbox'),
-        'expected the checkbox transform in the rendered html',
-      );
+      // … and the HTML is what the engine made of it: a checkbox of a note
+      // is the engine's to make; nothing of the extension's comes before it.
+      assert.strictEqual(updateMessage.html, `<html>${content}</html>`);
     });
 
     test('switches cleanly across multi-root workspace folders without calling dispose() on WebviewView', async function () {

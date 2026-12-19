@@ -1,5 +1,5 @@
 // For both node.js and browser environments
-import { PreviewMode, utility } from 'crossnote';
+import { PreviewMode, toggleTaskCheckboxLine, utility } from 'crossnote';
 import { SHA256 } from 'crypto-js';
 import * as vscode from 'vscode';
 import { setAiTranslatorContext, promptAndStoreApiKey } from './ai-translator';
@@ -36,7 +36,6 @@ import { findFragmentTargetLine } from './find-fragment-target-line';
 import { pasteImageFile, uploadImageFile } from './image-helper';
 import { linkScheme } from './link-schemes';
 import { parseLineFragment } from './line-fragment';
-import { toggleTaskCheckboxLine } from './task-checkbox';
 import NotebooksManager from './notebooks-manager';
 import { PreviewCustomEditorProvider } from './preview-custom-editor-provider';
 import {

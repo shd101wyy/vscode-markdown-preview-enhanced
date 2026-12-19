@@ -472,14 +472,10 @@ suite('diff preview provider & opt-in entry points', function () {
 
       assert.strictEqual(parseDiffCalls.length, 1);
       assert.strictEqual(parseDiffCalls[0].options.triggeredBySave, false);
-      // Both sides go through the same task-checkbox transform so unchanged
-      // checkboxes do not create spurious diffs.
-      assert.ok(
-        parseDiffCalls[0].originalMarkdown.includes('task-list-item-checkbox'),
-      );
-      assert.ok(
-        parseDiffCalls[0].modifiedMarkdown.includes('task-list-item-checkbox'),
-      );
+      // Both sides are given as they are written: a checkbox of a note is
+      // the engine's to make, on both sides alike.
+      assert.strictEqual(parseDiffCalls[0].originalMarkdown, '- [ ] task\nold');
+      assert.strictEqual(parseDiffCalls[0].modifiedMarkdown, '- [x] task\nnew');
       assert.strictEqual(generateCalls.length, 1);
       assert.ok(generateCalls[0].parsedOutput);
       assert.strictEqual(generateCalls[0].config.isDiff, true);

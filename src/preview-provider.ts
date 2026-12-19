@@ -33,11 +33,6 @@ import {
   shownDiffPair,
 } from './diff-preview';
 import { hashBlock, splitMarkdownBlocks } from './markdown-blocks';
-import {
-  blockLinesOf,
-  mathDelimitersOf,
-  renderTaskCheckboxes,
-} from './task-checkbox';
 import NotebooksManager from './notebooks-manager';
 import {
   getCrossnoteVersion,
@@ -1095,18 +1090,12 @@ export class PreviewProvider {
           const sides = await this.readDiffSides(shownDiffSource, document);
           if (sides) {
             const { originalSide, modifiedSide } = sides;
-            const originalInput = this.previewMarkdown(
-              sourceUri,
-              originalSide.text,
-            );
-            const modifiedInput = this.previewMarkdown(
-              sourceUri,
-              modifiedSide.text,
-            );
-            inputString = modifiedInput;
+            // The sides as they are written: a checkbox of a note is the
+            // engine's to make, on both sides alike.
+            inputString = modifiedSide.text;
             parsedOutput = await engine.parseDiffMD(
-              originalInput,
-              modifiedInput,
+              originalSide.text,
+              modifiedSide.text,
               {
                 isForPreview: true,
                 useRelativeFilePath: false,
@@ -1122,30 +1111,11 @@ export class PreviewProvider {
         }
       }
       if (!parsedOutput) {
-        inputString = this.previewMarkdown(
-          sourceUri,
-          inputStringOverride ?? document.getText() ?? '',
-        );
+        inputString = inputStringOverride ?? document.getText() ?? '';
       }
       const isDiff = Boolean(parsedOutput && !parsedOutput.diffFallbackReason);
 
-      // Checkboxes anywhere on a line (table cells included). The script
-      // has to run before the preview bundle so both share acquireVsCodeApi.
-      const taskCheckboxCssUri = surface.webview.asWebviewUri(
-        vscode.Uri.joinPath(
-          this.context.extensionUri,
-          'media',
-          'task-checkbox.css',
-        ),
-      );
-      const taskCheckboxJsUri = surface.webview.asWebviewUri(
-        vscode.Uri.joinPath(
-          this.context.extensionUri,
-          'media',
-          'task-checkbox.js',
-        ),
-      );
-      let head = `<link rel="stylesheet" href="${taskCheckboxCssUri}"><script src="${taskCheckboxJsUri}"></script>`;
+      let head = '';
       // Build lightbox head injection when enabled
       if (getMPEConfig<boolean>('enableImageLightbox') ?? true) {
         const lightboxCssUri = surface.webview.asWebviewUri(
@@ -1643,27 +1613,6 @@ export class PreviewProvider {
     }
   }
 
-  /**
-   * Markdown actually sent to the preview renderer. Task markers become
-   * checkbox inputs, outside the math the notebook renders and the code
-   * its markdown-it shows as written. A translation is left alone: its offsets
-   * would not match the source document a click edits.
-   */
-  private previewMarkdown(sourceUri: Uri, markdown: string): string {
-    const translation = this.translatedMarkdownOverrides.get(
-      sourceUri.toString(),
-    );
-    if (translation !== undefined && markdown === translation) {
-      return markdown;
-    }
-    const { notebook } = this;
-    return renderTaskCheckboxes(
-      markdown,
-      mathDelimitersOf(notebook?.config),
-      notebook ? blockLinesOf(notebook.md, markdown) : undefined,
-    );
-  }
-
   public updateMarkdown(
     sourceUri: Uri,
     triggeredBySave?: boolean,
@@ -1768,12 +1717,9 @@ export class PreviewProvider {
           text = translationOverride;
         }
         // The webview matches preview text against this markdown for
-        // text-level scroll sync and click-to-reveal, so it must carry the
-        // editor's true columns: the checkbox transform replaces `[ ]` with
-        // a ~175-char <input> tag, which would shift every later column on
-        // a task line. The rendered `html` below keeps the transform.
+        // text-level scroll sync and click-to-reveal: it is the text as
+        // the engine is given it.
         const markdownForSourceMap = text;
-        text = this.previewMarkdown(sourceUri, text);
 
         let lastError: unknown = undefined;
         let renderedNormal = false;
@@ -1867,21 +1813,13 @@ export class PreviewProvider {
           }
           const { originalSide, modifiedSide } = sides;
           const markdownForSourceMap = modifiedSide.text;
-          const originalInput = this.previewMarkdown(
-            sourceUri,
-            originalSide.text,
-          );
-          const modifiedInput = this.previewMarkdown(
-            sourceUri,
-            modifiedSide.text,
-          );
           // What a note does on a save is the modified side's to do.
           const diffBySave =
             runOnSave &&
             getDiffPairSide(diffSource, savedDocumentUri) === 'modified';
           const diffOutput = await engine.parseDiffMD(
-            originalInput,
-            modifiedInput,
+            originalSide.text,
+            modifiedSide.text,
             {
               isForPreview: true,
               useRelativeFilePath: false,
