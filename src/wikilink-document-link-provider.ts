@@ -1,6 +1,7 @@
 import { findFragmentTargetLine, type Notebook } from 'crossnote';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { wikilinks } from './wikilink-source';
 import NotebooksManager from './notebooks-manager';
 import { createMissingMarkdownNote } from './utils';
 import { splitWikilinkTarget, wikilinkTargetHalf } from './wikilink-helpers';
@@ -32,12 +33,6 @@ import { splitWikilinkTarget, wikilinkTargetHalf } from './wikilink-helpers';
 export class WikilinkDocumentLinkProvider
   implements vscode.DocumentLinkProvider
 {
-  // Match a wikilink `[[…]]` or `![[…]]` whose body has no closing
-  // brackets.  Group 1 captures the body (everything between `[[`
-  // and `]]`).  Mirrors WikilinkHoverProvider.WIKILINK_RE so the
-  // hover preview range and the alt+click range agree.
-  private static readonly WIKILINK_RE = /!?\[\[([^\]]+)\]\]/g;
-
   // The notebooksManager argument is here so the provider's
   // constructor signature mirrors `WikilinkHoverProvider` and stays
   // ready for future use (e.g. resolving links via the cached
@@ -50,14 +45,8 @@ export class WikilinkDocumentLinkProvider
     document: vscode.TextDocument,
   ): vscode.DocumentLink[] {
     const links: vscode.DocumentLink[] = [];
-    const text = document.getText();
-    WikilinkDocumentLinkProvider.WIKILINK_RE.lastIndex = 0;
-    for (
-      let m = WikilinkDocumentLinkProvider.WIKILINK_RE.exec(text);
-      m !== null;
-      m = WikilinkDocumentLinkProvider.WIKILINK_RE.exec(text)
-    ) {
-      const body = m[1].trim();
+    for (const occurrence of wikilinks(document).all) {
+      const body = occurrence.body?.trim();
       // body shape: "Note", "Note#Heading", "Note^abc",
       // "Note#Heading^abc", "alias|Note", "Note|alias", or any of
       // those with leading ! for embed.  Which half of a pipe is the
@@ -69,9 +58,10 @@ export class WikilinkDocumentLinkProvider
 
       // Range covers the whole `[[…]]` (or `![[…]]`) so VSCode
       // shows the full match as the clickable region.
-      const start = document.positionAt(m.index);
-      const end = document.positionAt(m.index + m[0].length);
-      const range = new vscode.Range(start, end);
+      const range = new vscode.Range(
+        new vscode.Position(occurrence.line, occurrence.start),
+        new vscode.Position(occurrence.line, occurrence.end),
+      );
 
       // Encode the wikilink body into a `command:` URI so
       // alt+click invokes our handler with the source-document URI

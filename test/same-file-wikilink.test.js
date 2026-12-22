@@ -177,7 +177,7 @@ suite('same-file wikilink navigation', function () {
     const provider = new bundle.WikilinkHoverProvider();
     const document = {
       uri: bundle.stubUri('/ws/note.md'),
-      lineAt: () => ({ text: 'link to [[#intro-section]] here' }),
+      getText: () => 'link to [[#intro-section]] here',
     };
     const hover = await provider.provideHover(
       document,

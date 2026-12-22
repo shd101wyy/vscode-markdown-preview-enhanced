@@ -8,6 +8,7 @@ import {
   parseNoteTriggerContext,
   parseTagTriggerContext,
 } from './block-id-helpers';
+import { wikilinks } from './wikilink-source';
 import NotebooksManager from './notebooks-manager';
 import { isSameUri } from './utils';
 import { resolveWikilinkUri } from './wikilink-document-link-provider';
@@ -121,6 +122,19 @@ export class WikilinkCompletionProvider
     const before = document
       .lineAt(position.line)
       .text.substring(0, position.character);
+
+    // An opener may still be waiting for its closing brackets. Only use
+    // the editor trigger when the Markdown parser saw that exact opener.
+    const open = before.lastIndexOf('[[');
+    if (
+      open >= 0 &&
+      !before.includes(']', open) &&
+      !wikilinks(document)
+        .byLine.get(position.line)
+        ?.some((link) => link.start + (link.isEmbed ? 1 : 0) === open)
+    ) {
+      return undefined;
+    }
 
     // Block-id context takes precedence: `[[Note#Heading^abc` ends in
     // `^…` and matches BOTH regexes if we only checked heading first,

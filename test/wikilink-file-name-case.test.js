@@ -158,7 +158,7 @@ suite('wikilink target file name case (editor ctrl+click)', function () {
     const provider = new bundle.WikilinkHoverProvider(manager);
     const document = {
       uri: bundle.stubUri(path.join(notebookDir, 'source.md')),
-      lineAt: () => ({ text: 'see [[Wiki Link]] here' }),
+      getText: () => 'see [[Wiki Link]] here',
     };
     const hover = await provider.provideHover(
       document,
