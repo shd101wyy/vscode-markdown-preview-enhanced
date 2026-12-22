@@ -440,6 +440,7 @@ const VSCODE_STUB_SOURCE = `
 
 const CROSSNOTE_STUB_SOURCE = `
   module.exports = {
+    parseWikilinks: (source) => globalThis.__crossnoteParseWikilinks(source),
     Notebook: {
       // The arguments of every init are recorded, and a test can answer an
       // init itself through \`__crossnoteStubNotebookInit\`, which is given
@@ -634,6 +635,8 @@ function stubPlugin() {
   };
 }
 
+globalThis.__crossnoteParseWikilinks = (source) =>
+  require('crossnote').parseWikilinks(source);
 globalThis.__vscodeStubRecorder = recorder;
 globalThis.__vscodeStubWorkspaceFolder = () => undefined;
 globalThis.__vscodeStubWorkspaceFolders = [];

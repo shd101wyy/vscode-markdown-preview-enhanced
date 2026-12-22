@@ -6,6 +6,7 @@ import {
 } from 'crossnote';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { wikilinks } from './wikilink-source';
 import NotebooksManager from './notebooks-manager';
 import { splitWikilinkTarget, wikilinkTargetHalf } from './wikilink-helpers';
 
@@ -24,12 +25,6 @@ import { splitWikilinkTarget, wikilinkTargetHalf } from './wikilink-helpers';
 export class WikilinkHoverProvider implements vscode.HoverProvider {
   constructor(private readonly notebooksManager?: NotebooksManager) {}
 
-  // Match a wikilink `[[…]]` or `![[…]]` whose body has no closing
-  // brackets — we use this to find the wikilink containing the
-  // cursor position.  Group 1 captures the body (everything between
-  // `[[` and `]]`).
-  private static readonly WIKILINK_RE = /!?\[\[([^\]]+)\]\]/g;
-
   // How many characters of the target file to show in the hover when
   // the wikilink has no fragment.  Generous enough for a paragraph
   // but capped so a long note doesn't blow up the hover.
@@ -43,30 +38,16 @@ export class WikilinkHoverProvider implements vscode.HoverProvider {
     document: vscode.TextDocument,
     position: vscode.Position,
   ): Promise<vscode.Hover | undefined> {
-    const lineText = document.lineAt(position.line).text;
-
-    // Find the wikilink whose range covers the hovered character
-    let bodyMatch: RegExpExecArray | null = null;
-    let bodyStart = -1;
-    let bodyEnd = -1;
-    WikilinkHoverProvider.WIKILINK_RE.lastIndex = 0;
-    for (
-      let m = WikilinkHoverProvider.WIKILINK_RE.exec(lineText);
-      m !== null;
-      m = WikilinkHoverProvider.WIKILINK_RE.exec(lineText)
-    ) {
-      const start = m.index;
-      const end = start + m[0].length;
-      if (position.character >= start && position.character <= end) {
-        bodyMatch = m;
-        bodyStart = start;
-        bodyEnd = end;
-        break;
-      }
+    const match = wikilinks(document)
+      .byLine.get(position.line)
+      ?.find(
+        (link) =>
+          link.start <= position.character && position.character < link.end,
+      );
+    if (!match?.body) {
+      return undefined;
     }
-    if (!bodyMatch) return undefined;
-
-    const body = bodyMatch[1];
+    const { body, start: bodyStart, end: bodyEnd } = match;
     // body shape: "Note", "Note#Heading", "Note^abc", "Note#Heading^abc",
     //             "Note|alias", or any of the above with an alias.
     // Which half of a pipe is the target depends on the notebook's

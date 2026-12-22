@@ -39,11 +39,12 @@ function makeExtensionContext() {
   };
 }
 
-/** A document whose cursor is after `textBeforeCursor` on its first line. */
-function documentWith(textBeforeCursor) {
+function documentWith(text) {
   return {
     uri: bundle.vscode.Uri.file('/ws/a.md'),
-    lineAt: () => ({ text: textBeforeCursor }),
+    version: 1,
+    getText: () => text,
+    lineAt: (line) => ({ text: text.split('\n')[line] }),
   };
 }
 
@@ -58,6 +59,8 @@ suite('the completion of a wikilink reads the note a click opens', function () {
         contents: [
           "import * as vscode from 'vscode';",
           'export { vscode };',
+          "export { WikilinkDocumentLinkProvider } from './src/wikilink-document-link-provider';",
+          "export { WikilinkHoverProvider } from './src/wikilink-hover-provider';",
           "export { WikilinkCompletionProvider } from './src/block-id-completion-provider';",
           "export { default as NotebooksManager } from './src/notebooks-manager';",
         ].join('\n'),
@@ -115,12 +118,87 @@ suite('the completion of a wikilink reads the note a click opens', function () {
     globalThis.__vscodeStubFsReadFile = undefined;
   });
 
+  test('a Bash condition offers no link, note hover or completion', async function () {
+    const doc = documentWith(
+      [
+        'See [[Example]].',
+        '```bash',
+        'if [[ -n "$value" ]]; then echo ok; fi',
+        '[[Example#',
+        '[[Example^',
+        '```',
+        '`[[Example]]` ![[Example]]',
+      ].join('\n'),
+    );
+    const links =
+      new bundle.WikilinkDocumentLinkProvider().provideDocumentLinks(doc);
+    assert.deepStrictEqual(
+      links.map((link) => link.tooltip),
+      ['Follow wikilink: Example', 'Follow wikilink: Example'],
+    );
+    assert.deepStrictEqual(
+      links.map(({ range }) => [
+        range.start.line,
+        range.start.character,
+        range.end.character,
+      ]),
+      [
+        [0, 4, 15],
+        [6, 14, 26],
+      ],
+    );
+    const hover = new bundle.WikilinkHoverProvider();
+    for (const [line, column] of [
+      [2, 6],
+      [6, 4],
+    ]) {
+      assert.strictEqual(
+        await hover.provideHover(doc, new bundle.vscode.Position(line, column)),
+        undefined,
+      );
+    }
+    for (const [line, column] of [
+      [2, 5],
+      [3, 10],
+      [4, 10],
+      [6, 3],
+    ]) {
+      assert.strictEqual(
+        await provider.provideCompletionItems(
+          doc,
+          new bundle.vscode.Position(line, column),
+        ),
+        undefined,
+      );
+    }
+    assert.deepStrictEqual(read, []);
+  });
+
+  test('providers share the parse until the buffer changes', async function () {
+    const doc = documentWith('[[Example]]');
+    let parses = 0;
+    doc.getText = () => {
+      parses++;
+      return doc.version === 1 ? '[[Example]]' : '`[[Example]]`';
+    };
+    const links = new bundle.WikilinkDocumentLinkProvider();
+    assert.strictEqual(links.provideDocumentLinks(doc).length, 1);
+    const hover = new bundle.WikilinkHoverProvider();
+    await hover.provideHover(doc, new bundle.vscode.Position(0, 11));
+    assert.strictEqual(parses, 1);
+    doc.version++;
+    assert.strictEqual(links.provideDocumentLinks(doc).length, 0);
+    assert.strictEqual(parses, 2);
+  });
+
   test('the headings of `[[0.7.4#` are read from the note the notebook names', async function () {
     const items = await provider.provideCompletionItems(
       documentWith('see [[0.7.4#'),
       new bundle.vscode.Position(0, 12),
     );
-    assert.deepStrictEqual(read, ['file:///ws/notes/0.7.4.md']);
+    assert.deepStrictEqual(read, [
+      bundle.vscode.Uri.file(path.join('/ws', 'notes', '0.7.4.md')).toString(),
+    ]);
     assert.deepStrictEqual(
       items.map((item) => item.insertText),
       ['heading'],
@@ -132,7 +210,9 @@ suite('the completion of a wikilink reads the note a click opens', function () {
       documentWith('see [[0.7.4^'),
       new bundle.vscode.Position(0, 12),
     );
-    assert.deepStrictEqual(read, ['file:///ws/notes/0.7.4.md']);
+    assert.deepStrictEqual(read, [
+      bundle.vscode.Uri.file(path.join('/ws', 'notes', '0.7.4.md')).toString(),
+    ]);
     assert.deepStrictEqual(
       items.map((item) => item.insertText),
       ['abc'],

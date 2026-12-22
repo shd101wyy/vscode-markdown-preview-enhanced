@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Wikilinks in code stay literal in the editor** — a Bash condition such as `[[ -n "$value" ]]` no longer offers a note preview, link or completion. Wikilinks in prose on the same line as a code span still work ([#2541](https://github.com/shd101wyy/vscode-markdown-preview-enhanced/pull/2541) by @xftxyz2001, [#2540](https://github.com/shd101wyy/vscode-markdown-preview-enhanced/issues/2540)).
+
 ### Security
 
 - **papaparse updated from 5.7.0 to 5.7.2** — the copy the extension bundles is resolved by this repository's own lockfile, so it takes the update crossnote made in [crossnote#731](https://github.com/shd101wyy/crossnote/pull/731): a ` ```csv ` code block or an imported `.csv` file of one quoted column was parsed in time that grew with the square of the file, blocking the extension host — 200,000 rows for four seconds. That closes the advisory of the old version, [CVE-2026-127056](https://nvd.nist.gov/vuln/detail/CVE-2026-127056) ([#2539](https://github.com/shd101wyy/vscode-markdown-preview-enhanced/pull/2539) by @shd101wyy).

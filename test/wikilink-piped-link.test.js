@@ -185,7 +185,7 @@ suite('piped wikilink target half (editor ctrl+click)', function () {
     const provider = new bundle.WikilinkHoverProvider(manager);
     const document = {
       uri: bundle.stubUri(path.join(notebookDir, 'source.md')),
-      lineAt: () => ({ text: 'see [[Display Text|Target Note]] here' }),
+      getText: () => 'see [[Display Text|Target Note]] here',
     };
     const hover = await provider.provideHover(
       document,
@@ -214,7 +214,7 @@ suite('piped wikilink target half (editor ctrl+click)', function () {
     const provider = new bundle.WikilinkHoverProvider(manager);
     const document = {
       uri: bundle.stubUri(path.join(notebookDir, 'source.md')),
-      lineAt: () => ({ text: 'see [[Target Note|Display Text]] here' }),
+      getText: () => 'see [[Target Note|Display Text]] here',
     };
     const hover = await provider.provideHover(
       document,
